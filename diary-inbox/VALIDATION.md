@@ -1,28 +1,31 @@
-# Validation snapshot
+# Validation record
 
 English | [简体中文](./VALIDATION.zh-CN.md)
 
-Checked on 2026-11-02 using Node.js 22.22.2 and synthetic records only.
+2026-11-03, Node.js 22.23.4. Only synthetic data was used.
 
 | Check | Result |
 | --- | --- |
-| Clean `npm ci` and manifest/lockfile agreement | Passed |
 | `npm run typecheck` | Passed |
-| `npm test` | 9 tests passed |
-| `npm run build:web` | Passed; desktop browser bundle generated |
-| `npm run build:android` | Passed; Android Hermes bytecode generated |
-| Desktop UI with a separate synthetic SQLite database | Creation, autosave, history, lock, reload, unlock, and retained history verified |
-| Responsive browser layouts | Checked at desktop and phone widths; this is not a native-device test |
-| Public-content checks | Diff whitespace, new source/docs review, dependency lockfile, ignored data/artifact paths, and private-value pattern check completed |
+| `npm test` | 9 passed |
+| `npm run build:web` | Passed |
+| Date selection | Synthetic browser check at 360 px: calendar selection of February 29, manual date edits, and saved date in history passed; unit tests cover leap years and year boundaries |
+| Standalone Android release APK | Built locally with test signing |
+| Windows x64 portable ZIP | Built with official Node.js 22.23.4; runtime SHA-256 and PE x64 header verified; ZIP integrity and compiled-backend HTML/assets, API authorization, and synthetic SQLite writes passed on macOS |
+| Physical Android app-lock flow | One-character lock, save, SQLite reload, lock/unlock, wrong-password rejection, plaintext backup, and independent device locks checked in an isolated validation package |
+| Physical-device app-lock timing | Creation 116 ms; unlock 54 ms in the isolated synthetic test |
+| Local API and LAN transport | Loopback HTTP tests check unauthenticated access denial, Host/Origin restrictions, encrypted pairing, replay rejection, and exclusion of device lock settings from sync |
+| Public content | Source, documentation, synthetic fixtures, and output-ignore rules reviewed; databases, APKs, keys, screenshots, and diagnostic logs remain untracked |
 
-The HTTP test requires permission to connect to its own ephemeral loopback server. Android bytecode generation required normal temporary-file access outside the restrictive sandbox. Neither check contacted a production diary or cloud service. The Expo CLI wrapper disables Expo command telemetry.
+Diaries are plaintext at rest and in backups. The password is a device-local app lock, not an encryption password. Tests cover locking, independent device passwords, conflict resolution, and deletion history. LAN transport remains encrypted.
+
+HTTP tests require temporary loopback-listener permission. Android builds require normal SDK, Gradle cache, and temporary-file access. Native test data is isolated from the installed diary application. No real diary database or password was inspected, exported, or reset.
 
 ## Still to verify
 
-- Install and exercise a native Android build, including airplane-mode persistence, background locking, camera permission denial, and file picker/share behavior.
-- Sync between a real Android phone and computer over Wi-Fi, including firewall behavior and network interruption. The transport protocol was exercised using a real loopback HTTP server and synthetic SQLite records.
-- Build and sign a distributable APK. Native JavaScript/bytecode export does not produce an APK.
-- Verify Markdown import and date recognition in the intended eDiary version. No real diary files were opened or modified.
-- Exercise large-history performance on a phone. The protocol has no independent security audit, key rotation, automatic synchronization, history compaction, attachments, or secure deletion in this version.
-
-Generated bundles, UI test data, backups, and screenshots are excluded from source. Screenshots contain synthetic text only.
+- Native Windows 10/11 launch, default-browser opening, console shutdown, Unicode installation paths, and Windows Firewall behavior. This build host is macOS; the packaged Windows executable has not been run here.
+- Flight-mode use, background locking, camera-permission denial, file-picker and sharing behavior across devices.
+- Phone-to-computer Wi-Fi synchronization with firewall restrictions and interrupted connections; protocol tests currently use loopback HTTP.
+- Production APK signing and distribution; the locally installed package uses test signing.
+- Markdown date recognition in the target eDiary version.
+- Large mobile histories, history compaction, and secure erasure. No independent security audit has been performed.

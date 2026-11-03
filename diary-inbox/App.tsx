@@ -3,10 +3,11 @@ import { ActivityIndicator, AppState, KeyboardAvoidingView, Platform, Pressable,
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 import QRCode from 'react-native-qrcode-svg';
-import { exchange, localDate, parseBundle, parsePairing, validDate, type Bundle, type Entry } from './src/core';
+import { exchange, mergeBundles, needsPasswordSetup, sharedBundle, localDate, parseBundle, parsePairing, validDate, type Bundle, type Entry } from './src/core';
 import { download, localApi, pickBackup, random, store } from './src/platform';
 import { Session } from './src/session';
 import Scanner from './src/Scanner';
+import DateField from './src/DateField';
 
 type Tab = 'write' | 'history' | 'sync';
 type Draft = { id?: string; parents: string[]; text: string; date: string; saved: string };
@@ -76,13 +77,13 @@ function Diary() {
       const d = draftRef.current;
       if (!ss || !d.id && !d.text.trim() || fingerprint(d) === d.saved) return;
       if (!validDate(d.date)) throw new Error('日期需为有效的 YYYY-MM-DD，正文仍保留在编辑框中');
-      setSaveState('正在加密保存…');
+      setSaveState('正在保存…');
       const snapshot = { ...d };
       const r = await ss.save({ date: snapshot.date, text: snapshot.text, deleted: false, updatedAt: new Date().toISOString() }, snapshot.id, snapshot.parents);
       const current = draftRef.current;
       // UI navigation waits for this queue, so the editor still refers to this entry.
       updateDraft({ ...current, id: r.entryId, parents: [r.id], saved: fingerprint(snapshot) });
-      refresh(ss); setSaveState('已加密保存到本机');
+      refresh(ss); setSaveState('已保存到本机');
     });
     jobs.current = next;
     return next;
@@ -119,20 +120,27 @@ function Diary() {
     setError(''); setSaveState('等待保存…'); clearTimeout(timer.current);
     timer.current = setTimeout(() => flush().catch(e => { setSaveState('保存失败'); setError(e.message); }), 900);
   };
-  const authenticate = () => run(async () => {
-    if (!vault && password !== confirm) throw new Error('两次口令不一致');
-    const ss = vault ? await Session.open(vault, password, store, random) : await Session.create(password, store, random);
-    if (Platform.OS !== 'web' && AppState.currentState === 'background') {
-      setVault(ss.bundle); ss.lock(); setPassword(''); setConfirm(''); return;
-    }
-    sessionRef.current = ss; setSession(ss); setPassword(''); setConfirm(''); setTab('write'); refresh(ss); updateDraft(fresh()); setSaveState('尚未输入');
-  });
+  const authenticate = () => {
+    if (operations.current > 0 || sessionRef.current) return;
+    return run(async () => {
+      if (needsPasswordSetup(vault) && password !== confirm) throw new Error('两次口令不一致');
+      const ss = vault ? await Session.open(vault, password, store, random) : await Session.create(password, store, random);
+      if (Platform.OS !== 'web' && AppState.currentState === 'background') {
+        setVault(ss.bundle); ss.lock(); setPassword(''); setConfirm(''); return;
+      }
+      sessionRef.current = ss; setSession(ss); setPassword(''); setConfirm(''); setTab('write'); refresh(ss); updateDraft(fresh()); setSaveState('尚未输入');
+    });
+  };
   const changeTab = (next: Tab) => run(async () => { await flush(); await sessionRef.current?.refresh(); refresh(); setTab(next); setDeleteConfirm(false); });
   const importFile = () => run(async () => {
     await flush(); const text = await pickBackup(); if (!text) return;
-    const incoming = parseBundle(text);
+    const incoming = sharedBundle(parseBundle(text));
     if (sessionRef.current) { await sessionRef.current.import(incoming); refresh(); setNotice('导入完成，重复条目已自动去重。'); }
-    else { setVault(incoming); setNotice('请输入这份备份的口令，验证成功后才会存入本机。'); }
+    else {
+      const pending = mergeBundles(await store.load(), incoming);
+      setVault(pending);
+      setNotice(needsPasswordSetup(pending) ? '备份已载入，请为这台设备设置应用锁口令。' : '备份已载入，请输入这台设备原有的口令。');
+    }
   });
   const sync = (text = pairText) => run(async () => {
     await flush();
@@ -142,7 +150,9 @@ function Diary() {
     const remote = await exchange(pairing, null, random);
     if (!ss) {
       if (!remote) throw new Error('电脑端还是空白，请先在一端创建日记本。');
-      setVault(remote); setPairText(''); setScan(false); setNotice('已接收加密日记本，请输入原口令解锁。'); return;
+      const pending = mergeBundles(await store.load(), remote);
+      setVault(pending); setPairText(''); setScan(false);
+      setNotice(needsPasswordSetup(pending) ? '已接收日记本，请为这台设备设置应用锁口令。' : '已接收日记本，请输入这台设备原有的口令。'); return;
     }
     if (remote) await ss.import(remote);
     const combined = await exchange(pairing, ss.bundle, random);
@@ -153,7 +163,7 @@ function Diary() {
     await flush(); const head = entry.heads[headIndex];
     const d: Draft = { id: entry.id, parents: resolve ? entry.heads.map(h => h.id) : [head.id], date: head.content.date, text: head.content.text, saved: '' };
     // A conflict resolution is explicitly saved, even if the chosen text stays the same.
-    d.saved = resolve ? '' : fingerprint(d); updateDraft(d); setTab('write'); setSaveState(resolve ? '已选定此版本，点击保存完成合并' : '已加密保存到本机');
+    d.saved = resolve ? '' : fingerprint(d); updateDraft(d); setTab('write'); setSaveState(resolve ? '已选定此版本，点击保存完成合并' : '已保存到本机');
   });
   const activeEntries = list.filter(e => e.heads.some(h => !h.content.deleted));
   const conflicts = list.filter(e => e.heads.length > 1);
@@ -166,17 +176,17 @@ function Diary() {
     <Text style={s.subtitle}>一句也算日记。{ '\n' }今天，留一点给自己。</Text>
     <View style={s.line} />
     {scan ? <Scanner onScan={t => { setScan(false); setPairText(t); void sync(t); }} onCancel={() => setScan(false)} /> : <>
-      <Text style={s.sectionTitle}>{vault ? '解锁你的日记本' : '从一本只属于你的日记开始'}</Text>
-      <Text style={s.muted}>{vault ? '口令只在当前设备解密，不会发给电脑或服务器。' : '使用至少 12 个字符的独立长口令。请妥善记住，遗忘后无法找回。另一台设备请导入同一本日记。'}</Text>
-      <Field accessibilityLabel="日记本口令" secureTextEntry autoCapitalize="none" autoCorrect={false} placeholder={vault ? '输入日记本口令' : '设置长口令（至少 12 个字符）'} value={password} onChangeText={setPassword} onSubmitEditing={authenticate} />
-      {!vault && <Field accessibilityLabel="再次输入口令" secureTextEntry autoCapitalize="none" autoCorrect={false} placeholder="再输入一次" value={confirm} onChangeText={setConfirm} onSubmitEditing={authenticate} />}
-      <Button title={busy ? '正在处理…' : vault ? '解锁日记本' : '创建日记本'} disabled={busy || !password} onPress={authenticate} />
-      <Button secondary title="导入加密备份" onPress={importFile} disabled={busy} />
+      <Text style={s.sectionTitle}>{needsPasswordSetup(vault) ? '设置这台设备的应用锁' : '解锁你的日记本'}</Text>
+      <Text style={s.muted}>口令长度不限，仅用于打开本机应用。日记和备份不加密，请保存在自己的设备上。</Text>
+      <Field accessibilityLabel="日记本口令" secureTextEntry autoCapitalize="none" autoCorrect={false} placeholder={needsPasswordSetup(vault) ? '设置应用锁口令' : '输入口令'} value={password} onChangeText={setPassword} onSubmitEditing={authenticate} />
+      {needsPasswordSetup(vault) && <Field accessibilityLabel="再次输入口令" secureTextEntry autoCapitalize="none" autoCorrect={false} placeholder="再输入一次" value={confirm} onChangeText={setConfirm} onSubmitEditing={authenticate} />}
+      <Button title={busy ? '正在处理…' : needsPasswordSetup(vault) ? '开始使用' : '解锁日记本'} disabled={busy || !password} onPress={authenticate} />
+      <Button secondary title="导入日记备份" onPress={importFile} disabled={busy} />
       {Platform.OS !== 'web' && <><Button secondary title="扫描电脑二维码，接收已有日记本" disabled={busy} onPress={() => setScan(true)} />
         <Field placeholder="也可以粘贴电脑配对信息" accessibilityLabel="配对信息" value={pairText} onChangeText={setPairText} multiline />
         {!!pairText && <Button title="从电脑接收" onPress={() => sync()} disabled={busy} />}</>}
     </>}
-    {alert}<Text style={s.footer}>本地 SQLite · 正文加密 · 无云端账号</Text>
+    {alert}<Text style={s.footer}>本地 SQLite · 本机应用锁 · 无云端账号</Text>
   </View></ScrollView></SafeAreaView>;
 
   return <SafeAreaView style={s.root}><KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={{ flex: 1 }}>
@@ -193,10 +203,10 @@ function Diary() {
       <ScrollView style={{ flex: 1 }} contentContainerStyle={[s.main, !wide && { padding: 22 }]} keyboardShouldPersistTaps="handled">
         {alert}
         {tab === 'write' && <>
-          <View style={s.row}><Text style={s.eyebrow}>A MOMENT, KEPT.</Text><Text style={s.pill}>本机加密</Text></View>
+          <View style={s.row}><Text style={s.eyebrow}>A MOMENT, KEPT.</Text><Text style={s.pill}>本机保存</Text></View>
           <Text style={s.pageTitle}>今天，有什么想留下？</Text><Text style={s.subtitle}>不用补昨天，也不用写很多。</Text>
           <View style={s.paper}>
-            <View style={s.row}><Field accessibilityLabel="日记日期" value={draft.date} onChangeText={t => changed({ date: t })} style={s.dateInput} placeholder="YYYY-MM-DD" maxLength={10} editable={!busy} /><Text style={s.muted}>{draft.id ? '继续这一页' : '新的一页'}</Text></View>
+            <DateField key={draft.id ?? 'new'} value={draft.date} onChange={date => changed({ date })} disabled={busy} hint={draft.id ? '继续这一页' : '新的一页'} />
             <View style={s.line} />
             <Field accessibilityLabel="日记正文" multiline textAlignVertical="top" value={draft.text} editable={!busy} onChangeText={text => changed({ text })} placeholder={'从一句话开始…\n\n今天的小事、此刻的心情，\n或者一个不想忘记的念头。'} style={s.editor} maxLength={50000} />
             <View style={s.row}><Text style={s.saveText}>{saveState}</Text><Text style={s.muted}>{draft.text.length} 字</Text></View>
@@ -204,7 +214,7 @@ function Diary() {
           <View style={s.actions}><Button title="保存这一刻" disabled={busy || !draft.text.trim()} onPress={() => run(flush)} />
             <Button title="另起一条" secondary disabled={busy} onPress={() => run(async () => { await flush(); updateDraft(fresh()); setSaveState('尚未输入'); })} />
             {draft.id && <Button title="删除这条" secondary disabled={busy} onPress={() => setDeleteConfirm(true)} />}</View>
-          {deleteConfirm && <View style={s.warning}><Text style={s.body}>删除会同步到其他设备，历史版本仍保留在加密备份中。</Text><View style={s.actions}><Button title="确认删除" onPress={() => run(async () => {
+          {deleteConfirm && <View style={s.warning}><Text style={s.body}>删除会同步到其他设备，历史版本仍保留在日记备份中。</Text><View style={s.actions}><Button title="确认删除" onPress={() => run(async () => {
             await flush(); const d = draftRef.current;
             await session.save({ date: d.date, text: '', deleted: true, updatedAt: new Date().toISOString() }, d.id, d.parents);
             refresh(); updateDraft(fresh()); setDeleteConfirm(false); setNotice('已标记删除，其他设备下次同步时生效。');
@@ -232,7 +242,7 @@ function Diary() {
           <Text style={s.eyebrow}>YOUR WORDS, YOUR DEVICES</Text><Text style={s.pageTitle}>只在你手中流转。</Text><Text style={s.subtitle}>电脑不用一直开着。连接时，再把这些日子带过去。</Text>
           <View style={s.card}><Text style={s.sectionTitle}>01 / 局域网同步</Text><Text style={s.body}>手机与电脑连同一个 Wi-Fi。配对有效期 5 分钟，每次手动同步会交换双方条目，不会删除手机副本。</Text>
             {Platform.OS === 'web' ? <>
-              <Text style={s.muted}>电脑需以 npm run desktop:lan 启动，并允许防火墙的专用网络访问。</Text>
+              <Text style={s.muted}>电脑端需开启局域网模式，并允许防火墙的专用网络访问。</Text>
               <View style={s.actions}><Button title="生成临时配对码" disabled={busy} onPress={() => run(async () => {
                 await flush(); const result = await localApi('/api/pair', 'POST'); setPairToken(result.token); setExpiry(result.expires); setAddresses(result.urls); setAddress(result.urls[0] ?? '');
               })} /><Button title="关闭配对" secondary disabled={busy} onPress={() => run(async () => { await localApi('/api/pair', 'DELETE'); setPairToken(''); })} />
@@ -246,8 +256,8 @@ function Diary() {
               <Field accessibilityLabel="配对信息" placeholder="或粘贴电脑上的配对信息" multiline autoCapitalize="none" autoCorrect={false} value={pairText} onChangeText={setPairText} />
               <Button title="连接电脑并同步" secondary disabled={busy || !pairText} onPress={() => sync()} /></>}
           </View>
-          <View style={s.card}><Text style={s.sectionTitle}>02 / 加密备份与文件同步</Text><Text style={s.body}>导出完整的加密日记本，保存在自己的存储中。导入会按条目合并，重复导入不产生副本。首次在另一台设备使用时，导入此备份并用相同口令解锁。</Text>
-            <View style={s.actions}><Button title="导出加密备份" disabled={busy} onPress={() => run(async () => { await flush(); await session.refresh(); await download(JSON.stringify(session.bundle), `diary-${localDate()}.diary`, 'application/json'); setNotice('加密备份已交给文件保存窗口，请确认保存完成。'); })} />
+          <View style={s.card}><Text style={s.sectionTitle}>02 / 日记备份与文件同步</Text><Text style={s.body}>导出完整日记本，保存在自己的存储中。备份是明文文件，不包含应用锁口令；导入另一台设备后单独设置口令。导入会合并同一本日记的版本。</Text>
+            <View style={s.actions}><Button title="导出日记备份" disabled={busy} onPress={() => run(async () => { await flush(); await session.refresh(); await download(JSON.stringify(sharedBundle(session.bundle)), `diary-${localDate()}.diary`, 'application/json'); setNotice('日记备份已交给文件保存窗口，请确认保存完成。'); })} />
               <Button title="导入并合并" secondary disabled={busy} onPress={importFile} /></View>
             <Text style={s.muted}>同步不能替代备份。请保留多份独立备份；本版本不提供口令重置。</Text>
           </View>
@@ -256,7 +266,7 @@ function Diary() {
               <Button title="确认导出明文" disabled={busy} onPress={() => run(async () => { await flush(); await session.refresh(); await download(session.markdown(), `diary-${localDate()}.md`, 'text/markdown'); setExportConfirm(false); })} />
               <Button title="取消" secondary onPress={() => setExportConfirm(false)} /></View></View>}
           </View>
-          <Text style={s.footer}>日记正文、日期与删除标记均加密；记录数量、随机版本编号与关联关系可见。安卓切至后台会保存并锁定，电脑闲置 5 分钟后锁定。</Text>
+          <Text style={s.footer}>日记和备份以明文保存，应用锁仅限制界面访问。局域网同步传输仍加密。安卓切至后台会保存并锁定，电脑闲置 5 分钟后锁定。</Text>
         </>}
       </ScrollView>
     </View>
@@ -285,7 +295,6 @@ const s = StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' },
   pill: { backgroundColor: '#e8edde', color: '#859672', fontSize: 10, paddingHorizontal: 12, paddingVertical: 6, borderRadius: 20 },
   paper: { backgroundColor: '#fffef9', borderWidth: 1, borderColor: '#e1e3d6', borderRadius: 18, padding: 24, minHeight: 360, gap: 8 },
-  dateInput: { borderWidth: 0, backgroundColor: 'transparent', padding: 0, minHeight: 34, width: 155, fontSize: 15, letterSpacing: 1 },
   editor: { borderWidth: 0, backgroundColor: 'transparent', padding: 0, minHeight: 260, fontSize: 17, lineHeight: 32, flexGrow: 1 },
   saveText: { color: '#8a9b78', fontSize: 11 }, actions: { flexDirection: 'row', gap: 10, flexWrap: 'wrap' },
   error: { padding: 16, backgroundColor: '#f5e8df', color: '#9b4b35', borderRadius: 12, lineHeight: 23, fontSize: 13 },

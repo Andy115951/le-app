@@ -2,11 +2,11 @@
 
 English | [简体中文](./README.zh-CN.md)
 
-A local-first diary for Android and a desktop browser. Write a sentence offline, keep an encrypted SQLite copy on each device, and exchange entries when the computer is available. No cloud account, hosted database, analytics, or AI service is required.
+An offline diary for Android and a computer's local browser. Each device keeps its own SQLite copy and exchanges entries manually, without cloud accounts or hosted databases.
 
-## Run
+## Start
 
-Use Node.js 22.13 or newer. Install dependencies inside this directory; this project is independent of the repository root.
+Use Node.js 22.13 or newer. Install this app's dependencies independently of the repository root:
 
 ```sh
 npm ci
@@ -14,44 +14,38 @@ npm run build:web
 npm run desktop
 ```
 
-Open `http://127.0.0.1:47831` on the computer. The browser is an interface to the local Node.js process; it is not the data store. SQLite is kept in the operating system's local application-data directory under `diary-inbox`. Set `DIARY_DATA_DIR` to a directory you control to override this location. Never point it at tracked repository content.
+Open `http://127.0.0.1:47831`. The browser is the interface to a local Node.js process; SQLite stores the diary in the operating system's local application-data directory under `diary-inbox`. Override it with `DIARY_DATA_DIR`, outside tracked repository content.
 
-For Android development, install Java and the Android SDK, connect a development device or start an emulator, then run:
+For Android development, install Java and the Android SDK, connect a device or start an emulator, then run `npm run android`. `npm start` runs Metro for the installed development client. Build a standalone APK from the generated Android project when installing without Metro. Native projects, APKs, and signing files stay untracked.
 
-```sh
-npm run android
-```
+For a Windows 10/11 x64 portable ZIP, run `npm run build:windows`. The package under `artifacts/windows/` includes the verified official Node.js runtime and only the compiled application, public browser assets, and required libraries. Extract it and double-click `Start-Diary.cmd` or `Start-Phone-Sync.cmd`; Node.js installation is unnecessary. See [Windows instructions](./desktop/WINDOWS.md). The build script needs `zip` and `unzip` on macOS/Linux, or PowerShell on Windows, and runs a synthetic smoke test of the packaged backend on its host OS. Windows-native execution still requires testing on Windows.
 
-This generates ignored native Android files and runs a local development build. `npm start` runs Metro for an already installed development client. A standalone release APK and signing workflow are not included in this first version. Metro is development tooling, not the diary synchronization server. The installed app stores records offline in its own SQLite database.
+## App lock and storage
+
+Diary content, dates, and version history are stored as **plaintext** in SQLite and `.diary` backups. The app lock only controls access through the interface; it does not protect files against someone who can read local storage. Any non-empty password is accepted, including one character. Opening compares a single salted SHA-256 verifier, without repeated key derivation. The actual password is not stored.
+
+The app-lock verifier stays on its device and is excluded from backups and LAN sync. After importing a backup or receiving a diary on a blank device, set that device's own app-lock password. The app does not provide a password-reset UI. Android saves and locks when backgrounded; the computer locks after five minutes without pointer or keyboard activity. No biometric or screenshot protection is provided.
 
 ## Connect devices
 
-1. Create a diary on **one device** with a separate passphrase of at least 12 characters. There is no recovery or password reset.
-2. Export an encrypted `.diary` backup and import it on the other blank device using the same passphrase. Do not independently create two diaries and expect them to merge.
-3. Alternatively, start the computer with `npm run desktop:lan`, open its local UI, unlock it, and generate a five-minute pairing code under **Devices and backups**. On a blank Android device, scan the code and enter the existing diary's passphrase. Only authenticated data is saved locally.
-4. With both devices on the same Wi-Fi, generate a new pairing code and scan it on Android to sync. Allow the computer's port 47831 through the firewall on trusted private networks. The QR contains a temporary secret; do not share it. If multiple computer addresses appear, choose the one in the phone's subnet.
-5. After Android finishes, use **Refresh received entries** on the computer to display received records. A later computer edit requires another phone sync. There is no background discovery or automatic connection in this version.
+1. Create the diary on **one device**. Export a `.diary` backup and import it on the other blank device. Independently created diaries cannot be merged.
+2. Alternatively, run `npm run desktop:lan`, open and unlock the computer's local UI, then generate a five-minute pairing code under **Devices and backups**.
+3. Connect both devices to the same Wi-Fi. Scan the code on Android to receive or synchronize the diary. Select the computer address on the phone's subnet and allow port 47831 on a trusted private network.
+4. After syncing, click **Refresh diaries received by computer**. Subsequent computer edits require another phone sync. There is no automatic discovery or background sync.
 
-The default server binds to loopback. LAN mode exposes only the encrypted sync endpoint; the diary UI, SQLite APIs, session bootstrap, and pairing controls remain loopback-only with strict Host and Origin checks. Do not publish the process, put it behind a public proxy, or expose it through port forwarding. An empty computer can receive a phone-created diary through an encrypted backup first; then unlock it and generate a pairing code.
+The default service listens only on loopback. LAN mode exposes only the paired sync endpoint; UI, SQLite APIs, session initialization, and pairing controls require local access with Host and Origin checks. Pairing keys expire after five minutes and can be closed manually. LAN requests and responses remain AES-GCM encrypted with separate directions, request binding, and replay checks, even though diary files are plaintext. Do not publicly deploy or port-forward this local service. Protect the QR code as a temporary key.
 
-## Daily use
+## Daily use and backups
 
-- The composer saves after a 900 ms pause. Save before switching off a device and check the saved indicator. An unsaved draft cannot survive a force-stop or power loss.
-- Each note has its own date and identifier; multiple notes on the same day remain separate. Missing days do not create a backlog.
-- Changes are immutable revisions. Synchronization exchanges full encrypted revision history and merges by identifier, rather than copying SQLite files. Concurrent edits remain separate heads until explicitly resolved. Choosing a conflict version opens it for editing; press Save to commit the resolution. Deletion uses a retained tombstone, and an offline edit against a deletion produces a conflict.
-- Android saves and locks when backgrounded. File picker/share operations finish before locking. The desktop locks after five minutes without pointer or keyboard interaction. There is no biometric unlock, screen-capture prevention, or secure keyboard guarantee.
-- Export independent encrypted backups regularly. Synchronization also propagates deletions and is not an independent backup. Old revisions are retained; there is no compaction or permanent purge yet. History is capped at 20,000 revisions and a 16 MB serialized diary per device. Transfers are whole-history snapshots, so this version targets text-only personal diaries.
-- Markdown export is **plaintext** and asks for confirmation. It produces date headings and separators for manual import into eDiary. Import behavior and date recognition depend on the eDiary version; automatic eDiary import, reverse synchronization, EDF parsing, and attachments are not implemented. Review the file in eDiary before treating it as archived.
+- Type a date as `YYYY-MM-DD`, or open the calendar beside it to select a day, change months, or choose today. Both methods use the same autosave flow.
+- Typing pauses trigger autosave after 900 ms. Save and check the status before closing; unsaved drafts can be lost on forced termination or power loss.
+- Multiple entries can share a date. Edits keep immutable revisions. Sync merges full histories by identifier and retains concurrent edits for manual resolution. Deletion uses a retained tombstone and can conflict with an offline edit.
+- Sync is not backup: deletions also sync. Keep independent backup copies. `.diary` files include plaintext history but no app-lock credentials. Markdown exports also contain plaintext for manual eDiary import; verify dates in the target eDiary version. EDF, attachments, and reverse sync are unsupported.
+- Limits are 20,000 revisions and 16 MB serialized diary size per device. Full history is transferred; history compaction, secure erasure, and large mobile histories are not yet validated.
 
-## Privacy and protocol
+The core uses Noble Ciphers and Noble Hashes for app-lock verification and paired transport. Android uses Expo SQLite; the computer uses Node.js SQLite. Only synthetic data belongs in tests. Never commit local diaries, exports, backups, screenshots, databases, native output, or signing material.
 
-Diary dates, text, edit timestamps, and deletion flags are encrypted before SQLite writes using AES-256-GCM, independent random 96-bit nonces, and metadata-bound associated data. A 256-bit key is derived with PBKDF2-HMAC-SHA256, 600,000 iterations, and a random 256-bit vault salt. The passphrase is never persisted or transmitted. Random vault/revision identifiers, parent links, history size, and the KDF salt are visible. Local operating-system compromise and untrusted app/browser code are outside this protection. The application protocol has not received an independent security audit.
-
-Pairing carries a random 256-bit secret by QR or manual copy. HTTP LAN requests and responses use an additional AES-GCM envelope with separate request/response associated data; the pairing secret is never sent in a network header. Responses bind to a random request ID, and the computer rejects replays within the pairing window. Pairing expires after five minutes or can be revoked from the UI. Traffic sizes and network addresses remain visible. Android permits cleartext HTTP only to carry these application-encrypted LAN messages; pairing input accepts private IPv4 and loopback literals, with no redirects or external hosts. Pairing is a temporary authorization to merge encrypted history, so protect the QR as a key.
-
-The core uses [Noble Ciphers](https://github.com/paulmillr/noble-ciphers) and [Noble Hashes](https://github.com/paulmillr/noble-hashes). Android storage uses [Expo SQLite](https://docs.expo.dev/versions/latest/sdk/sqlite/); the desktop uses Node.js SQLite. No code or records are imported from other apps in this repository. Only synthetic data belongs in tests. Keep local databases, backups, exports, QR screenshots, native output, and signing material untracked.
-
-## Validate
+## Checks
 
 ```sh
 npm run typecheck
@@ -60,4 +54,4 @@ npm run build:web
 npm run build:android
 ```
 
-Tests cover encryption interoperability, wrong passphrases, tampering, concurrent histories, idempotence, deletion conflicts, atomic import, SQLite persistence, local endpoint authorization, pairing encryption, and replay rejection. Native bundling does not replace an Android device test or an APK build. See [validation](./VALIDATION.md) for the current execution results and remaining checks.
+Tests cover app-lock checks, one-character passwords, independent device locks, credential exclusion from exports and sync, plaintext persistence, version conflicts, SQLite, and local API authorization. Native bundling does not replace APK or physical-device testing. See [validation](./VALIDATION.md).

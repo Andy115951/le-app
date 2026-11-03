@@ -1,7 +1,7 @@
 import { DatabaseSync } from 'node:sqlite';
 import { mergeBundles, parseBundle, type Bundle, type Store } from '../src/core.ts';
 
-// Only authenticated ciphertext and random identifiers enter SQLite.
+// Version 2 stores plaintext diary history and a device-local app-lock verifier.
 export class DesktopStore implements Store {
   private db: DatabaseSync;
   private closed = false;

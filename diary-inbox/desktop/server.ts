@@ -3,7 +3,7 @@ import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { resolve, extname, sep } from 'node:path';
 import { networkInterfaces } from 'node:os';
-import { MAX_BYTES, parseBundle, validateBundle, packTransport, unpackTransport, type Bundle, type Store } from '../src/core.ts';
+import { MAX_BYTES, sharedBundle, parseBundle, validateBundle, packTransport, unpackTransport, type Bundle, type Store } from '../src/core.ts';
 
 export function createDiaryServer(store: Store, webRoot: string) {
   const session = randomBytes(32).toString('hex');
@@ -52,8 +52,8 @@ export function createDiaryServer(store: Store, webRoot: string) {
           if (!/^[a-f0-9]{32}$/.test(payload.requestId) || seen.has(payload.requestId) || seen.size > 1000) return badPair();
           seen.add(payload.requestId);
         } catch { return badPair(); }
-        const result = payload.bundle === null ? await store.load() : await store.merge(validateBundle(payload.bundle));
-        return reply(200, packTransport(pairing.token, { requestId: payload.requestId, bundle: result }, n => randomBytes(n), 'response'));
+        const result = payload.bundle === null ? await store.load() : await store.merge(sharedBundle(validateBundle(payload.bundle)));
+        return reply(200, packTransport(pairing.token, { requestId: payload.requestId, bundle: result ? sharedBundle(result) : null }, n => randomBytes(n), 'response'));
       }
       // All UI and local APIs require both loopback and an exact Host header (DNS rebinding defense).
       if (!local(req) || !trustedHost) return reply(403, { error: '请在本机打开 127.0.0.1 地址' });
