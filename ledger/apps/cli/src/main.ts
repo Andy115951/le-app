@@ -2,12 +2,14 @@
 import { readFile, writeFile } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import {
-  assets,
+  accountSummaries,
+  assetSummary,
   exportBackup,
   invariant,
   LedgerError,
   nowInLedger,
   parseBackup,
+  recordingMode,
   report,
   type Command,
 } from "@ledger/core";
@@ -145,7 +147,10 @@ async function main() {
         replayed: result.replayed,
         backupId: result.backupId,
         revision: result.ledger.revision,
-        preview: assets(result.ledger),
+        preview: {
+          ...assetSummary(result.ledger),
+          accounts: accountSummaries(result.ledger),
+        },
       });
       return;
     }
@@ -194,7 +199,11 @@ async function main() {
       return;
     }
     if (group === "accounts") {
-      output({ token, accounts: assets(ledger).accounts });
+      output({
+        token,
+        mode: recordingMode(ledger),
+        accounts: accountSummaries(ledger),
+      });
       return;
     }
     if (group === "labels") {
@@ -202,7 +211,11 @@ async function main() {
       return;
     }
     if (group === "assets") {
-      output({ token, ...assets(ledger) });
+      output({
+        token,
+        ...assetSummary(ledger),
+        accounts: accountSummaries(ledger),
+      });
       return;
     }
     if (group === "reports") {

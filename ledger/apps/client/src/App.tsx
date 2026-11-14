@@ -40,6 +40,7 @@ import {
   Wifi,
   Tag,
   History,
+  Heart,
   Info,
   List,
   Plus,
@@ -58,12 +59,16 @@ import {
   assets,
   accountUsage,
   balance,
+  expenseDailyCost,
+  joyFundSummary,
   exportBackup,
   money,
   nowInLedger,
   parseBackup,
   parseMoney,
+  recordingMode,
   report,
+  simpleAssets,
   validTime,
   labelIconKeys,
   defaultLabelIcon,
@@ -137,6 +142,7 @@ const settingsTitles: Record<SettingsPage, string> = {
 const auditNames: Record<string, string> = {
   "account.create": "新增账户",
   "account.rename": "账户改名",
+  "account.update": "编辑账户",
   "account.delete": "删除账户",
   "account.archive": "账户归档设置",
   "label.create": "新增标签",
@@ -145,6 +151,10 @@ const auditNames: Record<string, string> = {
   "entry.create": "新增流水",
   "entry.update": "修改流水",
   "entry.delete": "删除流水",
+  "joyBudget.set": "设置快乐金额度",
+  "assets.checkpoint": "资产总额盘点",
+  "assets.confirmQuick": "已核对快速收支",
+  "ledger.useAccounts": "启用逐账户记账",
   reconcile: "账户盘点",
   "reconciliation.delete": "删除盘点",
   "backup.restore": "恢复账本",
@@ -642,10 +652,20 @@ function EntryRow({
   const label = ledger.labels.find(
     (l) => l.id === (original?.labelId || e.labelId),
   );
+  const subtitle =
+    e.kind === "transfer"
+      ? `${account} → ${ledger.accounts.find((a) => a.id === e.toAccountId)?.name}`
+      : [
+          account,
+          label?.name || (e.kind === "refund" ? "冲减原支出" : "未标记"),
+          (original?.joyFund ?? e.joyFund) && "快乐金",
+        ]
+          .filter(Boolean)
+          .join(" · ");
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={`${kindName[e.kind]} ${money(e.amountMinor)} ${e.note || tag || account}`}
+      accessibilityLabel={`${kindName[e.kind]} ${money(e.amountMinor)} ${e.note || tag || account || ""}`.trim()}
       onPress={onPress}
       style={s.entryRow}
     >
@@ -662,11 +682,7 @@ function EntryRow({
             {e.note || tag || kindName[e.kind]}
           </Text>
           <Text style={s.muted} numberOfLines={1}>
-            {account}
-            {e.kind === "transfer"
-              ? ` → ${ledger.accounts.find((a) => a.id === e.toAccountId)?.name}`
-              : ` · ${tag || (e.kind === "refund" ? "冲减原支出" : "未标记")}`}{" "}
-            · {e.occurredAt.slice(5, 16).replace("T", " ")}
+            {subtitle} · {e.occurredAt.slice(5, 16).replace("T", " ")}
           </Text>
         </View>
       </View>
@@ -686,6 +702,203 @@ function EntryRow({
     </Pressable>
   );
 }
+function JoyFundCard({
+  summary: { limitMinor, spentMinor },
+  onEdit,
+}: {
+  summary: ReturnType<typeof joyFundSummary>;
+  onEdit: () => void;
+}) {
+  const remaining = (limitMinor ?? 0) - spentMinor;
+  return (
+    <View
+      style={{
+        gap: 8,
+        paddingHorizontal: 14,
+        paddingBottom: 14,
+        borderRadius: 12,
+        backgroundColor: c.soft,
+      }}
+    >
+      <View style={s.between}>
+        <View style={s.row}>
+          <Heart size={18} color={c.brand} />
+          <Text variant="heading" style={s.heading}>
+            快乐金
+          </Text>
+        </View>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="设置快乐金额度"
+          onPress={onEdit}
+          style={({ pressed }) => ({
+            minHeight: 48,
+            justifyContent: "center",
+            opacity: pressed ? 0.65 : 1,
+          })}
+        >
+          <Text style={[s.text, { color: c.brand }]}>
+            {limitMinor === undefined ? "设月额度" : "改额度"}
+          </Text>
+        </Pressable>
+      </View>
+      {limitMinor !== undefined ? (
+        <>
+          <View style={s.wrap}>
+            <Text style={s.muted}>已用 ¥{amountText(spentMinor)}</Text>
+            <Text style={s.muted}>额度 ¥{amountText(limitMinor)}</Text>
+          </View>
+          <Text
+            variant="amount"
+            style={[s.stat, remaining < 0 && { color: c.danger }]}
+          >
+            {remaining < 0 ? "超出" : "剩余"} ¥{amountText(Math.abs(remaining))}
+          </Text>
+        </>
+      ) : (
+        <Text style={s.muted}>
+          {spentMinor
+            ? `已用 ¥${amountText(spentMinor)} · 未设置月额度`
+            : "未设置月额度"}
+        </Text>
+      )}
+    </View>
+  );
+}
+
+function JoyBudgetForm({
+  month,
+  limitMinor,
+  token,
+  submit,
+  close,
+  onSaved,
+}: {
+  month: string;
+  limitMinor?: number;
+  token: string;
+  submit: Submit;
+  close: () => void;
+  onSaved: () => void;
+}) {
+  const [value, setValue] = useState(
+    limitMinor === undefined ? "1000" : String(limitMinor / 100),
+  );
+  const [baseToken] = useState(token);
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const saving = useRef(false);
+  const request = useRef<{ limitMinor: number; id: string } | undefined>(
+    undefined,
+  );
+  async function save() {
+    if (saving.current) return;
+    saving.current = true;
+    setBusy(true);
+    setError("");
+    try {
+      const amount = parseMoney(value);
+      if (request.current?.limitMinor !== amount)
+        request.current = { limitMinor: amount, id: randomUUID() };
+      await submit(
+        { type: "joyBudget.set", month, limitMinor: amount },
+        request.current.id,
+        baseToken,
+      );
+      onSaved();
+    } catch (e) {
+      setError(errorText(e));
+    } finally {
+      saving.current = false;
+      setBusy(false);
+    }
+  }
+  return (
+    <Sheet
+      title="设置快乐金额度"
+      close={() => {
+        if (!saving.current) close();
+      }}
+    >
+      <Text style={s.muted}>从 {month} 起沿用此额度，未用完的额度不结转。</Text>
+      <View style={s.wrap} pointerEvents={busy ? "none" : "auto"}>
+        {["1000", "2000"].map((preset) => (
+          <Chip
+            key={preset}
+            selected={Number(value) === Number(preset)}
+            onPress={() => setValue(preset)}
+          >
+            ¥{preset}
+          </Chip>
+        ))}
+      </View>
+      <Field
+        label="每月额度（元）"
+        value={value}
+        onChangeText={setValue}
+        keyboardType="decimal-pad"
+        editable={!busy}
+      />
+      {error !== "" && (
+        <Text accessibilityRole="alert" style={s.error}>
+          {error}
+        </Text>
+      )}
+      <Button disabled={busy || !value.trim()} onPress={() => void save()}>
+        {busy ? "保存中…" : "保存额度"}
+      </Button>
+    </Sheet>
+  );
+}
+
+function DailyCost({
+  ledger,
+  expenseId,
+}: {
+  ledger: Ledger;
+  expenseId: string;
+}) {
+  const [expanded, setExpanded] = useState(false);
+  const cost = expanded ? expenseDailyCost(ledger, expenseId) : null;
+  return (
+    <View>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityState={{ expanded }}
+        onPress={() => setExpanded((value) => !value)}
+        style={({ pressed }) => [
+          s.between,
+          { minHeight: 48, opacity: pressed ? 0.65 : 1 },
+        ]}
+      >
+        <Text style={s.text}>日均成本</Text>
+        {expanded ? (
+          <ChevronDown size={16} color={c.muted} />
+        ) : (
+          <ChevronRight size={16} color={c.muted} />
+        )}
+      </Pressable>
+      {expanded &&
+        (cost ? (
+          <View style={{ gap: 4 }}>
+            <Text variant="amount" style={s.stat}>
+              {cost.netMinor > 0 && cost.dailyMinor === 0
+                ? "不到 ¥ 0.01 / 天"
+                : `¥ ${amountText(cost.dailyMinor)} / 天`}
+            </Text>
+            <Text style={s.muted}>
+              净支出 ¥ {amountText(cost.netMinor)}
+              {cost.refundedMinor > 0 ? "（已扣退款）" : ""}
+              {" · "}共 {cost.days} 天，含购买当天
+            </Text>
+          </View>
+        ) : (
+          <Text style={s.muted}>到购买时间后可计算日均成本。</Text>
+        ))}
+    </View>
+  );
+}
+
 function EntryForm({
   ledger,
   token,
@@ -703,6 +916,14 @@ function EntryForm({
   onDone: (entry: Omit<Entry, "id" | "version">) => void;
   onDelete?: (e: Entry) => void;
 }) {
+  const needsAccount = initial
+    ? initial.accountId !== undefined
+    : recordingMode(ledger) === "accounts";
+  const kinds: [string, string][] = [
+    ["expense", "支出"],
+    ["income", "收入"],
+  ];
+  if (needsAccount) kinds.push(["transfer", "转账"]);
   const accounts = ledger.accounts.filter(
     (a) =>
       !a.archived ||
@@ -714,6 +935,9 @@ function EntryForm({
   const [kind, setKind] = useState<Entry["kind"]>(
     initial?.kind || preset?.kind || "expense",
   );
+  const canRecordOnly = !initial && needsAccount && kind !== "transfer";
+  const [quick, setQuick] = useState(false);
+  const quickEntry = canRecordOnly && (quick || accounts.length === 0);
   const [amount, setAmount] = useState(
     initial ? money(initial.amountMinor) : "",
   );
@@ -727,6 +951,7 @@ function EntryForm({
       "",
   );
   const [labelId, setLabel] = useState(initial?.labelId);
+  const [joyFund, setJoyFund] = useState(initial?.joyFund ?? false);
   const [note, setNote] = useState(initial?.note || "");
   const [time, setTime] = useState(initial?.occurredAt || nowInLedger());
   const [error, setError] = useState("");
@@ -775,9 +1000,11 @@ function EntryForm({
       const entry = {
         kind,
         amountMinor: parseMoney(amount),
-        accountId,
+        accountId:
+          needsAccount && !quickEntry && accountId ? accountId : undefined,
         toAccountId: kind === "transfer" ? toAccountId : undefined,
         labelId: kind === "expense" || kind === "income" ? labelId : undefined,
+        ...(kind === "expense" && { joyFund }),
         originalId: initial?.originalId,
         occurredAt: time,
         note: note.trim(),
@@ -811,11 +1038,7 @@ function EntryForm({
       {!initial && (
         <Segments
           value={kind}
-          options={[
-            ["expense", "支出"],
-            ["income", "收入"],
-            ["transfer", "转账"],
-          ]}
+          options={kinds}
           onChange={(value) => {
             setKind(value as Entry["kind"]);
             setLabel(undefined);
@@ -867,27 +1090,57 @@ function EntryForm({
           )}
         </View>
       </View>
+      {canRecordOnly && (
+        <View style={[s.wrap, { alignItems: "center" }]}>
+          {accounts.length > 0 ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityState={{ selected: quickEntry }}
+              onPress={() => setQuick((value) => !value)}
+              style={({ pressed }) => [
+                s.chip,
+                { minHeight: 48 },
+                quickEntry && s.selected,
+                pressed && { opacity: 0.65 },
+              ]}
+            >
+              <Text style={[s.text, quickEntry && { color: c.brand }]}>
+                快速记
+              </Text>
+            </Pressable>
+          ) : (
+            <Text style={s.text}>快速记</Text>
+          )}
+          {quickEntry && (
+            <Text style={s.muted}>计入月报和估算净资产，无需选账户</Text>
+          )}
+        </View>
+      )}
       <View style={s.row}>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={kind === "transfer" ? "选择转出账户" : "选择账户"}
-          disabled={kind === "refund"}
-          style={[
-            s.option,
-            compact && { minHeight: 56, paddingVertical: 3, gap: 3 },
-          ]}
-          onPress={() => setPicker("account")}
-        >
-          <Text style={s.muted}>
-            {kind === "transfer" ? "转出账户" : "账户"}
-          </Text>
-          <View style={s.between}>
-            <Text style={[s.optionValue, { flex: 1 }]} numberOfLines={1}>
-              {selectedAccount?.name || "请选择账户"}
+        {needsAccount && !quickEntry && (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={
+              kind === "transfer" ? "选择转出账户" : "选择账户"
+            }
+            disabled={kind === "refund"}
+            style={[
+              s.option,
+              compact && { minHeight: 56, paddingVertical: 3, gap: 3 },
+            ]}
+            onPress={() => setPicker("account")}
+          >
+            <Text style={s.muted}>
+              {kind === "transfer" ? "转出账户" : "账户"}
             </Text>
-            {kind !== "refund" && <ChevronRight size={14} color={c.muted} />}
-          </View>
-        </Pressable>
+            <View style={s.between}>
+              <Text style={[s.optionValue, { flex: 1 }]} numberOfLines={1}>
+                {selectedAccount?.name || "请选择账户"}
+              </Text>
+              {kind !== "refund" && <ChevronRight size={14} color={c.muted} />}
+            </View>
+          </Pressable>
+        )}
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="选择日期与时间"
@@ -961,6 +1214,26 @@ function EntryForm({
             </View>
           )}
           <View style={s.wrap}>
+            {kind === "expense" && (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="标记快乐金"
+                accessibilityState={{ selected: joyFund }}
+                onPress={() => setJoyFund((value) => !value)}
+                style={({ pressed }) => [
+                  s.chip,
+                  s.row,
+                  { minHeight: 48, gap: 5 },
+                  joyFund && s.selected,
+                  pressed && { opacity: 0.65 },
+                ]}
+              >
+                <Heart size={15} color={joyFund ? c.brand : c.muted} />
+                <Text style={[s.muted, joyFund && { color: c.brand }]}>
+                  快乐金
+                </Text>
+              </Pressable>
+            )}
             {visibleLabels
               .filter((l, i) => i < 3 || l.id === labelId)
               .map((l) => (
@@ -1024,14 +1297,17 @@ function EntryForm({
         </View>
       )}
       {kind === "refund" && (
-        <Text style={s.muted}>退款冲减关联支出，并退回原账户。</Text>
+        <Text style={s.muted}>退款冲减退款当月的支出。</Text>
       )}
       {error !== "" && (
         <Text accessibilityRole="alert" style={s.error}>
           {error}
         </Text>
       )}
-      <Button disabled={busy || !accounts.length} onPress={() => void save()}>
+      <Button
+        disabled={busy || (needsAccount && !canRecordOnly && !accounts.length)}
+        onPress={() => void save()}
+      >
         {busy ? "保存中…" : initial ? "保存修改" : "记好了"}
       </Button>
       {initial && onDelete && (
@@ -1213,130 +1489,72 @@ function AccountForm({
     </Sheet>
   );
 }
-function AccountNameForm({
-  account,
-  token,
-  submit,
-  close,
-}: {
-  account: Account;
-  token: string;
-  submit: Submit;
-  close: () => void;
-}) {
-  const [name, setName] = useState(account.name);
-  const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
-  const saving = useRef(false);
-  const operationId = useRef(randomUUID());
-  const names =
-    account.kind === "credit"
-      ? ["信用卡"]
-      : account.kind === "investment"
-        ? ["股票账户", "基金账户", "理财账户"]
-        : ["银行卡", "微信余额", "支付宝余额", "现金"];
-  function dismiss() {
-    if (!saving.current) close();
-  }
-  async function save() {
-    if (saving.current) return;
-    saving.current = true;
-    setBusy(true);
-    setError("");
-    try {
-      await submit(
-        {
-          type: "account.rename",
-          id: account.id,
-          expectedVersion: account.version,
-          name,
-        },
-        operationId.current,
-        token,
-      );
-      close();
-    } catch (e) {
-      setError(errorText(e));
-    } finally {
-      saving.current = false;
-      setBusy(false);
-    }
-  }
-  return (
-    <Sheet title="修改账户名称" close={dismiss}>
-      <Field
-        label="账户名称"
-        value={name}
-        onChangeText={setName}
-        maxLength={40}
-        autoFocus
-        returnKeyType="done"
-        onSubmitEditing={() => void save()}
-      />
-      <Text style={s.muted}>常用名称，也可以自行输入</Text>
-      <View style={s.wrap}>
-        {names.map((value) => (
-          <Chip
-            key={value}
-            selected={name === value}
-            onPress={() => setName(value)}
-          >
-            {value}
-          </Chip>
-        ))}
-      </View>
-      <Text style={s.muted}>只修改名称，余额和历史流水保持不变。</Text>
-      {error !== "" && (
-        <Text accessibilityRole="alert" style={s.error}>
-          {error}
-        </Text>
-      )}
-      <Button disabled={busy || !name.trim()} onPress={() => void save()}>
-        {busy ? "保存中…" : "保存名称"}
-      </Button>
-    </Sheet>
-  );
-}
-function ReconcileForm({
+function AccountEditForm({
   account,
   ledger,
   token,
   submit,
   close,
+  onSaved,
 }: {
   account: Account;
   ledger: Ledger;
   token: string;
   submit: Submit;
   close: () => void;
+  onSaved: () => void;
 }) {
-  const assetPrivacy = useAssetPrivacy();
-  const [actual, setActual] = useState(
-    money(balance(ledger, account.id) * (account.kind === "credit" ? -1 : 1)),
-  );
+  const privacy = useAssetPrivacy();
+  const [opening] = useState(() => ({
+    token,
+    balance: balance(ledger, account.id),
+  }));
+  const [name, setName] = useState(account.name);
+  const [actual, setActual] = useState("");
+  const [time, setTime] = useState(nowInLedger);
   const [note, setNote] = useState("");
-  const [time, setTime] = useState(nowInLedger());
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const saving = useRef(false);
+  const request = useRef<{ id: string; fingerprint: string } | undefined>(
+    undefined,
+  );
+  const rename = name.trim() !== account.name.trim();
+  const adjust = actual.trim() !== "";
+  const canSave =
+    !!name.trim() && (rename || adjust) && (!adjust || privacy.pinned);
+  const amountLabel =
+    account.kind === "investment"
+      ? "实际市值（元）"
+      : account.kind === "credit"
+        ? "实际欠款（元，负数表示溢缴款）"
+        : "实际余额（元）";
+
   async function save() {
-    if (saving.current || !assetPrivacy.pinned) return;
+    if (saving.current || !canSave) return;
     saving.current = true;
     setBusy(true);
+    setError("");
     try {
-      await submit(
-        {
-          type: "reconcile",
-          accountId: account.id,
-          actualMinor:
-            parseMoney(actual) * (account.kind === "credit" ? -1 : 1),
-          occurredAt: time,
-          note,
-        },
-        randomUUID(),
-        token,
-      );
-      close();
+      const command: Command = {
+        type: "account.update",
+        id: account.id,
+        expectedVersion: account.version,
+        ...(rename && { name: name.trim() }),
+        ...(adjust && {
+          reconciliation: {
+            actualMinor:
+              parseMoney(actual) * (account.kind === "credit" ? -1 : 1),
+            occurredAt: time,
+            note: note.trim(),
+          },
+        }),
+      };
+      const fingerprint = JSON.stringify(command);
+      if (request.current?.fingerprint !== fingerprint)
+        request.current = { id: randomUUID(), fingerprint };
+      await submit(command, request.current.id, opening.token);
+      onSaved();
     } catch (e) {
       setError(errorText(e));
     } finally {
@@ -1344,52 +1562,68 @@ function ReconcileForm({
       setBusy(false);
     }
   }
+
   return (
     <Sheet
-      title={`${account.name} · ${account.kind === "investment" ? "更新估值" : "余额盘点"}`}
-      close={close}
+      title="编辑账户"
+      close={() => {
+        if (!saving.current) close();
+      }}
     >
+      <Field
+        label="账户名称"
+        value={name}
+        onChangeText={setName}
+        maxLength={40}
+        editable={!busy}
+      />
       <AssetPeekAmount
         label="当前账面余额"
-        value={`¥ ${amountText(balance(ledger, account.id))}`}
+        value={`¥ ${amountText(opening.balance)}`}
       />
-      {assetPrivacy.pinned ? (
+      {account.archived ? (
+        <Text style={s.muted}>恢复账户后可以修改余额。</Text>
+      ) : privacy.pinned ? (
         <>
           <Field
-            label={
-              account.kind === "credit"
-                ? "实际欠款（元，负数表示溢缴款）"
-                : "实际余额 / 市值（元）"
-            }
+            label={amountLabel}
             value={actual}
             onChangeText={setActual}
             keyboardType="numbers-and-punctuation"
-            autoFocus
+            placeholder="选填，留空时保留当前余额"
+            editable={!busy}
           />
-          <Field
-            label="盘点时间 · 上海时间"
-            value={time.replace("T", " ")}
-            onChangeText={(v) => setTime(v.replace(" ", "T"))}
-          />
-          <Field
-            label="备注（选填）"
-            value={note}
-            onChangeText={setNote}
-            maxLength={300}
-          />
+          {adjust && (
+            <>
+              <Field
+                label="盘点时间 · 上海时间"
+                value={time.replace("T", " ")}
+                onChangeText={(value) => setTime(value.replace(" ", "T"))}
+                editable={!busy}
+              />
+              <Field
+                label="盘点备注（选填）"
+                value={note}
+                onChangeText={setNote}
+                maxLength={300}
+                editable={!busy}
+              />
+              <Text style={s.muted}>
+                填写的金额会记为一次盘点，差额不计入收支。
+              </Text>
+            </>
+          )}
         </>
       ) : (
-        <Text style={s.muted}>点小眼睛显示金额后，再填写盘点。</Text>
+        <Text style={s.muted}>点小眼睛后可填写实际金额。</Text>
       )}
-      <Text style={s.muted}>
-        记录此刻的实际金额，差额不算收入或支出。盘点包含同一秒内的全部流水；以后补记更早的流水不会改变这次盘点的实际金额。
-      </Text>
-      {error && assetPrivacy.pinned && <Text style={s.error}>{error}</Text>}
-      <Button
-        disabled={busy || !assetPrivacy.pinned}
-        onPress={() => void save()}
-      >
-        确认盘点
+      {error && (
+        <Text accessibilityRole="alert" style={s.error}>
+          {error}
+        </Text>
+      )}
+      <Button disabled={busy || !canSave} onPress={() => void save()}>
+        {busy ? "保存中…" : "保存修改"}
       </Button>
     </Sheet>
   );
@@ -1514,6 +1748,9 @@ function RefundForm({
     ledger.entries
       .filter((e) => e.originalId === entry.id)
       .reduce((n, e) => n + e.amountMinor, 0);
+  const canChooseReceivingAccount =
+    entry.accountId === undefined && recordingMode(ledger) === "accounts";
+  const [receivingAccount, setReceivingAccount] = useState<string>();
   const [amount, setAmount] = useState(money(remaining));
   const [time, setTime] = useState(nowInLedger());
   const [error, setError] = useState("");
@@ -1530,7 +1767,7 @@ function RefundForm({
           entry: {
             kind: "refund",
             amountMinor: parseMoney(amount),
-            accountId: entry.accountId,
+            accountId: entry.accountId ?? receivingAccount,
             originalId: entry.id,
             occurredAt: time,
             note: "退款",
@@ -1550,8 +1787,32 @@ function RefundForm({
   return (
     <Sheet title="记录退款" close={close}>
       <Text style={s.muted}>
-        最多可退 ¥{money(remaining)}，退回原账户。跨月退款冲减退款当月支出。
+        最多可退 ¥{money(remaining)}。跨月退款冲减退款当月支出。
       </Text>
+      {canChooseReceivingAccount && (
+        <>
+          <Text style={s.text}>退款到账账户（选填）</Text>
+          <View style={s.wrap}>
+            <Chip
+              selected={receivingAccount === undefined}
+              onPress={() => setReceivingAccount(undefined)}
+            >
+              只记退款
+            </Chip>
+            {ledger.accounts
+              .filter((a) => !a.archived)
+              .map((a) => (
+                <Chip
+                  key={a.id}
+                  selected={receivingAccount === a.id}
+                  onPress={() => setReceivingAccount(a.id)}
+                >
+                  {a.name}
+                </Chip>
+              ))}
+          </View>
+        </>
+      )}
       <Field
         label="退款金额（元）"
         value={amount}
@@ -1567,6 +1828,264 @@ function RefundForm({
       {error && <Text style={s.error}>{error}</Text>}
       <Button disabled={busy} onPress={() => void save()}>
         保存退款
+      </Button>
+    </Sheet>
+  );
+}
+
+const checkpointFields = [
+  ["cashMinor", "现金和银行卡（含钱包余额）"],
+  ["investmentMinor", "投资当前市值"],
+  ["debtMinor", "信用卡及其他欠款"],
+] as const;
+
+function SimpleAssetView({
+  ledger,
+  openCheckpoint,
+  openVaultPreview,
+  showVaultPreviewLabel,
+}: {
+  ledger: Ledger;
+  openCheckpoint: () => void;
+  openVaultPreview: () => void;
+  showVaultPreviewLabel: boolean;
+}) {
+  const estimate = simpleAssets(ledger);
+  const [history, setHistory] = useState(false);
+  const appearance = useAppearance();
+  if (!estimate)
+    return (
+      <View style={s.hero}>
+        <Text variant="heading" style={s.heading}>
+          还没有资产盘点
+        </Text>
+        <Text style={s.muted}>
+          填一次余额、市值和欠款，就能根据后续收支估算净资产。
+        </Text>
+        <Button onPress={openCheckpoint}>开始盘点</Button>
+      </View>
+    );
+  const { checkpoint, checkpointNetMinor, changeMinor, netMinor } = estimate;
+  return (
+    <>
+      <View style={s.hero}>
+        <AssetPeekAmount
+          label="估算净资产"
+          value={`¥ ${amountText(netMinor)}`}
+        />
+        <Text style={s.muted}>
+          上次盘点 · {checkpoint.occurredAt.slice(0, 16).replace("T", " ")}
+        </Text>
+        <View style={s.summaryRow}>
+          <View style={s.summaryCell}>
+            <Text style={s.muted}>盘点净资产</Text>
+            <AssetValue
+              value={amountText(checkpointNetMinor)}
+              variant="amount"
+              style={s.stat}
+            />
+          </View>
+          <View style={s.summaryCell}>
+            <Text style={s.muted}>盘点后净收支</Text>
+            <AssetValue
+              value={`${changeMinor > 0 ? "+" : ""}${amountText(changeMinor)}`}
+              variant="amount"
+              style={s.stat}
+            />
+          </View>
+        </View>
+        <Button onPress={openCheckpoint}>更新资产盘点</Button>
+        {appearance.vaultEnabled && (
+          <LittleVault
+            netMinor={netMinor}
+            onPreview={openVaultPreview}
+            showPreviewLabel={showVaultPreviewLabel}
+          />
+        )}
+      </View>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityState={{ expanded: history }}
+        onPress={() => setHistory(!history)}
+        style={[s.between, { minHeight: 48 }]}
+      >
+        <Text variant="heading" style={s.heading}>
+          盘点记录
+        </Text>
+        <Text style={s.muted}>{history ? "收起" : "展开"}</Text>
+      </Pressable>
+      {history &&
+        [...(ledger.assetCheckpoints ?? [])].reverse().map((item) => (
+          <View key={item.occurredAt} style={{ gap: 8 }}>
+            <Text style={s.heading}>
+              {item.occurredAt.slice(0, 16).replace("T", " ")}
+            </Text>
+            {checkpointFields.map(([key, label]) => (
+              <View key={key} style={s.between}>
+                <Text style={[s.muted, { flex: 1 }]}>{label}</Text>
+                <AssetValue value={`¥ ${amountText(item[key])}`} />
+              </View>
+            ))}
+            {item.differenceMinor !== undefined && (
+              <View style={s.between}>
+                <Text style={s.muted}>与盘点前估算的差额</Text>
+                <AssetValue value={`¥ ${amountText(item.differenceMinor)}`} />
+              </View>
+            )}
+          </View>
+        ))}
+    </>
+  );
+}
+
+function AssetSetupForm({
+  target,
+  ledger,
+  token,
+  submit,
+  close,
+  onSaved,
+}: {
+  target: "simple" | "accounts";
+  ledger: Ledger;
+  token: string;
+  submit: Submit;
+  close: () => void;
+  onSaved: () => void;
+}) {
+  const [opening] = useState(() => ({ ledger, token, at: nowInLedger() }));
+  const [values, setValues] = useState(() => new Map<string, string>());
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const saving = useRef(false);
+  const request = useRef<{ id: string; fingerprint: string } | undefined>(
+    undefined,
+  );
+  const privacy = useAssetPrivacy();
+  const switching = target !== recordingMode(opening.ledger);
+  const accounts = opening.ledger.accounts.filter(
+    (account) => account.openedAt <= opening.at,
+  );
+  const last = opening.ledger.assetCheckpoints?.at(-1);
+  const fields =
+    target === "simple"
+      ? checkpointFields.map(([key, label]) => ({
+          key,
+          label,
+          reference: last?.[key],
+        }))
+      : accounts.map((account) => ({
+          key: account.id,
+          label:
+            account.kind === "credit"
+              ? `${account.name} · 欠款（溢缴填负数）`
+              : account.name,
+          reference: undefined,
+        }));
+  const complete = fields.every(({ key }) => values.get(key)?.trim());
+  async function save() {
+    if (saving.current || !complete || (fields.length > 0 && !privacy.pinned))
+      return;
+    saving.current = true;
+    setBusy(true);
+    setError("");
+    try {
+      const command: Command =
+        target === "simple"
+          ? {
+              type: "assets.checkpoint",
+              cashMinor: parseMoney(values.get("cashMinor") ?? ""),
+              investmentMinor: parseMoney(values.get("investmentMinor") ?? ""),
+              debtMinor: parseMoney(values.get("debtMinor") ?? ""),
+            }
+          : {
+              type: "ledger.useAccounts",
+              balances: accounts.map((account) => ({
+                accountId: account.id,
+                actualMinor:
+                  parseMoney(values.get(account.id) ?? "") *
+                  (account.kind === "credit" ? -1 : 1),
+              })),
+            };
+      const fingerprint = JSON.stringify(command);
+      if (request.current?.fingerprint !== fingerprint)
+        request.current = { id: randomUUID(), fingerprint };
+      await submit(command, request.current.id, opening.token);
+      onSaved();
+    } catch (e) {
+      setError(errorText(e));
+    } finally {
+      saving.current = false;
+      setBusy(false);
+    }
+  }
+  return (
+    <Sheet
+      title={
+        switching
+          ? target === "simple"
+            ? "启用简易记账"
+            : "启用逐账户记账"
+          : "盘点资产"
+      }
+      close={() => {
+        if (!saving.current) close();
+      }}
+    >
+      <Text style={s.text}>
+        {target === "simple"
+          ? "填此刻的三个合计，没有的填 0。定投用当前市值，和银行卡余额一起核对。"
+          : accounts.length
+            ? "填各账户此刻的实际金额（含归档账户）。从这次盘点开始按账户计算余额。"
+            : "启用后，先添加一个账户就能开始逐账户记账。"}
+      </Text>
+      {switching && (
+        <Text style={s.muted}>
+          切换会保留历史流水和月报，并自动备份当前账本。
+        </Text>
+      )}
+      {fields.length > 0 && (
+        <>
+          <AssetPeekAmount label="盘点金额" value="填写实际金额" />
+          {privacy.pinned ? (
+            fields.map(({ key, label, reference }) => (
+              <View key={key} style={{ gap: 4 }}>
+                <Field
+                  label={`${label}（元）`}
+                  value={values.get(key) ?? ""}
+                  onChangeText={(value) =>
+                    setValues((current) => new Map(current).set(key, value))
+                  }
+                  keyboardType={
+                    target === "accounts"
+                      ? "numbers-and-punctuation"
+                      : "decimal-pad"
+                  }
+                  editable={!busy}
+                />
+                {reference !== undefined && (
+                  <AssetValue
+                    value={`上次填报 ¥ ${amountText(reference)}`}
+                    style={s.muted}
+                  />
+                )}
+              </View>
+            ))
+          ) : (
+            <Text style={s.muted}>点小眼睛后填写实际金额。</Text>
+          )}
+        </>
+      )}
+      {error && (
+        <Text accessibilityRole="alert" style={s.error}>
+          {error}
+        </Text>
+      )}
+      <Button
+        disabled={busy || !complete || (fields.length > 0 && !privacy.pinned)}
+        onPress={() => void save()}
+      >
+        {busy ? "保存中…" : switching ? "确认切换" : "保存盘点"}
       </Button>
     </Sheet>
   );
@@ -1660,19 +2179,24 @@ export function LedgerApp({
 }) {
   const [snap, setSnap] = useState(initial);
   const ledger = snap.ledger;
+  const simple = recordingMode(ledger) === "simple";
   const [tab, setTab] = useState<Tab>("overview");
-  const assetPrivacy = useAssetPrivacyController(tab === "assets", true);
+  const [assetSetup, setAssetSetup] = useState<"simple" | "accounts">();
+  const assetPrivacy = useAssetPrivacyController(
+    tab === "assets" || !!assetSetup,
+    true,
+  );
   const [month, setMonth] = useState(nowInLedger().slice(0, 7));
+  const [joyBudgetMonth, setJoyBudgetMonth] = useState<string>();
   const [notice, setNotice] = useState("");
   const [addAccount, setAddAccount] = useState(false);
-  const [renamingAccount, setRenamingAccount] = useState<Account>();
+  const [editingAccount, setEditingAccount] = useState<Account>();
   const [removingAccount, setRemovingAccount] = useState<Account>();
   const [removalMode, setRemovalMode] = useState<"archive" | "delete">(
     "archive",
   );
   const [archivedAccountsOpen, setArchivedAccountsOpen] = useState(false);
   const [editing, setEditing] = useState<Entry>();
-  const [reconciling, setReconciling] = useState<Account>();
   const [refunding, setRefunding] = useState<Entry>();
   const [labelEdit, setLabelEdit] = useState<{
     initial?: Label;
@@ -1688,6 +2212,7 @@ export function LedgerApp({
     text: string;
     action: () => Promise<void>;
     successText?: string;
+    confirmLabel?: string;
   }>();
   const [confirmError, setConfirmError] = useState("");
   const [confirmBusy, setConfirmBusy] = useState(false);
@@ -1721,7 +2246,7 @@ export function LedgerApp({
   const [detailFilters, setDetailFilters] = useState(false);
   const [activeAccount, setActiveAccount] = useState<Account>();
   const [reconciliationListOpen, setReconciliationListOpen] = useState(false);
-  const [spendingBreakdownOpen, setSpendingBreakdownOpen] = useState(false);
+  const [spendingBreakdownOpen, setSpendingBreakdownOpen] = useState(simple);
   const [fontLicenseOpen, setFontLicenseOpen] = useState(false);
   useEffect(() => {
     const show = Keyboard.addListener("keyboardDidShow", () =>
@@ -1812,9 +2337,12 @@ export function LedgerApp({
     }
   };
   const summary = report(ledger, month);
-  const wealth = assets(ledger);
+  const importPreview = pendingImport
+    ? parseBackup(pendingImport.json)
+    : undefined;
+  const wealth = simple ? undefined : assets(ledger);
   const availableAccounts = ledger.accounts.filter((a) => !a.archived);
-  const archivedAccounts = wealth.accounts.filter((a) => a.archived);
+  const archivedAccounts = wealth?.accounts.filter((a) => a.archived) ?? [];
   const removalUsage = removingAccount
     ? accountUsage(ledger, removingAccount.id)
     : { entries: 0, transfers: 0, reconciliations: 0 };
@@ -1827,9 +2355,10 @@ export function LedgerApp({
     text: string,
     action: () => Promise<void>,
     successText?: string,
+    confirmLabel?: string,
   ) {
     setConfirmError("");
-    setConfirm({ title, text, action, successText });
+    setConfirm({ title, text, action, successText, confirmLabel });
   }
   async function confirmAction() {
     if (!confirm || confirmLock.current) return;
@@ -2057,6 +2586,61 @@ export function LedgerApp({
           .find((l) => l.id === effectiveLabel(e))
           ?.name.includes(search)),
   );
+  const monthlySpending = tab === "overview" && (
+    <>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityState={{ expanded: spendingBreakdownOpen }}
+        onPress={() => setSpendingBreakdownOpen(!spendingBreakdownOpen)}
+        style={[s.between, { paddingVertical: 10 }]}
+      >
+        <Text variant="heading" style={s.heading}>
+          支出去向
+        </Text>
+        <Text style={s.muted}>{spendingBreakdownOpen ? "收起" : "展开"}</Text>
+      </Pressable>
+      {spendingBreakdownOpen && (
+        <View style={{ gap: 16 }}>
+          {Object.entries(summary.byLabel).length ? (
+            Object.entries(summary.byLabel)
+              .sort(([, a], [, b]) => b - a)
+              .map(([key, value]) => (
+                <Pressable
+                  key={key}
+                  accessibilityRole="button"
+                  onPress={() => {
+                    setTagFilter(key);
+                    setAccountFilter("");
+                    setSearch("");
+                    setFilter("expense");
+                    setTab("details");
+                  }}
+                  style={s.between}
+                >
+                  <View style={s.row}>
+                    <LabelGlyph
+                      label={ledger.labels.find((l) => l.id === key)}
+                      size={19}
+                    />
+                    <Text style={s.text}>
+                      {ledger.labels.find((l) => l.id === key)?.name ||
+                        "未标记"}
+                    </Text>
+                  </View>
+                  <Text variant="amount" style={s.text}>
+                    {amountText(value)}
+                  </Text>
+                </Pressable>
+              ))
+          ) : (
+            <Text style={s.muted}>
+              记录后，标签和未标记支出都会出现在这里。
+            </Text>
+          )}
+        </View>
+      )}
+    </>
+  );
   return (
     <AssetPrivacyProvider value={assetPrivacy}>
       <SafeAreaView style={s.root} edges={["top", "left", "right"]}>
@@ -2136,7 +2720,7 @@ export function LedgerApp({
               </View>
               {tab === "overview" || tab === "details" ? (
                 <MonthPicker month={month} setMonth={setMonth} />
-              ) : tab === "assets" ? (
+              ) : tab === "assets" && !simple ? (
                 <Pressable
                   accessibilityRole="button"
                   accessibilityLabel="添加账户"
@@ -2166,7 +2750,11 @@ export function LedgerApp({
                     ]}
                   >
                     <View style={[s.hero, s.overviewHero]}>
-                      <Text style={s.sectionLabel}>本月支出</Text>
+                      <Text style={s.sectionLabel}>
+                        {month === nowInLedger().slice(0, 7)
+                          ? "本月支出"
+                          : "当月支出"}
+                      </Text>
                       <Text
                         variant="amount"
                         style={s.amount}
@@ -2205,27 +2793,36 @@ export function LedgerApp({
                         </View>
                       </View>
                     </View>
-                    <Pressable
-                      accessibilityRole="button"
-                      accessibilityLabel="查看资产"
-                      onPress={() => setTab("assets")}
-                      style={s.assetPeek}
-                    >
-                      <View style={s.row}>
-                        <Wallet size={18} color={c.muted} />
-                        <Text style={s.muted}>净资产</Text>
-                      </View>
-                      <View style={[s.row, { flexShrink: 1 }]}>
-                        <AssetValue
-                          value={amountText(wealth.netMinor)}
-                          variant="amount"
-                          style={[s.stat, s.overviewStat]}
-                          numberOfLines={1}
-                          adjustsFontSizeToFit
-                        />
-                        <ChevronRight size={15} color={c.muted} />
-                      </View>
-                    </Pressable>
+                    <JoyFundCard
+                      summary={joyFundSummary(ledger, month)}
+                      onEdit={() => setJoyBudgetMonth(month)}
+                    />
+                    {wealth && (
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel="查看资产"
+                        onPress={() => setTab("assets")}
+                        style={s.assetPeek}
+                      >
+                        <View style={s.row}>
+                          <Wallet size={18} color={c.muted} />
+                          <Text style={s.muted}>
+                            {wealth.quickEntryCount ? "估算净资产" : "净资产"}
+                          </Text>
+                        </View>
+                        <View style={[s.row, { flexShrink: 1 }]}>
+                          <AssetValue
+                            value={amountText(wealth.netMinor)}
+                            variant="amount"
+                            style={[s.stat, s.overviewStat]}
+                            numberOfLines={1}
+                            adjustsFontSizeToFit
+                          />
+                          <ChevronRight size={15} color={c.muted} />
+                        </View>
+                      </Pressable>
+                    )}
+                    {simple && monthlySpending}
                   </View>
                   <View
                     style={[
@@ -2250,13 +2847,8 @@ export function LedgerApp({
                         <Text style={s.muted}>全部 →</Text>
                       </Pressable>
                     </View>
-                    {!ledger.accounts.length ? (
-                      <Empty
-                        text="从一个账户开始，不用补齐过去的流水"
-                        action={() => setAddAccount(true)}
-                      />
-                    ) : sorted.filter((e) => e.occurredAt.startsWith(month))
-                        .length ? (
+                    {sorted.filter((e) => e.occurredAt.startsWith(month))
+                      .length ? (
                       sorted
                         .filter((e) => e.occurredAt.startsWith(month))
                         .slice(0, 3)
@@ -2279,61 +2871,7 @@ export function LedgerApp({
                     )}
                   </View>
                 </View>
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityState={{ expanded: spendingBreakdownOpen }}
-                  onPress={() =>
-                    setSpendingBreakdownOpen(!spendingBreakdownOpen)
-                  }
-                  style={[s.between, { paddingVertical: 10 }]}
-                >
-                  <Text variant="heading" style={s.heading}>
-                    支出去向
-                  </Text>
-                  <Text style={s.muted}>
-                    {spendingBreakdownOpen ? "收起" : "展开"}
-                  </Text>
-                </Pressable>
-                {spendingBreakdownOpen && (
-                  <View style={{ gap: 16 }}>
-                    {Object.entries(summary.byLabel).length ? (
-                      Object.entries(summary.byLabel)
-                        .sort(([, a], [, b]) => b - a)
-                        .map(([key, value]) => (
-                          <Pressable
-                            key={key}
-                            accessibilityRole="button"
-                            onPress={() => {
-                              setTagFilter(key);
-                              setAccountFilter("");
-                              setSearch("");
-                              setFilter("expense");
-                              setTab("details");
-                            }}
-                            style={s.between}
-                          >
-                            <View style={s.row}>
-                              <LabelGlyph
-                                label={ledger.labels.find((l) => l.id === key)}
-                                size={19}
-                              />
-                              <Text style={s.text}>
-                                {ledger.labels.find((l) => l.id === key)
-                                  ?.name || "未标记"}
-                              </Text>
-                            </View>
-                            <Text variant="amount" style={s.text}>
-                              {amountText(value)}
-                            </Text>
-                          </Pressable>
-                        ))
-                    ) : (
-                      <Text style={s.muted}>
-                        记录后，标签和未标记支出都会出现在这里。
-                      </Text>
-                    )}
-                  </View>
-                )}
+                {!simple && monthlySpending}
                 <Text style={[s.muted, { textAlign: "center" }]}>
                   本机账本 · 每一笔，都由你记录
                 </Text>
@@ -2446,39 +2984,78 @@ export function LedgerApp({
             )}
             {tab === "add" && (
               <View style={{ gap: 18 }}>
-                {availableAccounts.length ? (
-                  <EntryForm
-                    key={formKey}
-                    preset={formPreset}
-                    ledger={ledger}
-                    token={snap.token}
-                    submit={submit}
-                    onDone={(entry) => {
-                      setFormKey((k) => k + 1);
-                      setNotice("已记下这一笔");
-                      setTab("details");
-                      setMonth(entry.occurredAt.slice(0, 7));
-                      setFilter("all");
-                      setAccountFilter("");
-                      setTagFilter("");
-                      setSearch("");
-                    }}
-                  />
-                ) : (
-                  <Empty
-                    text="先添加银行卡、支付宝余额或现金账户；已有归档账户可在资产页恢复后继续记账。"
-                    action={() => setAddAccount(true)}
-                  />
-                )}
+                <EntryForm
+                  key={`${formKey}:${simple}`}
+                  preset={formPreset}
+                  ledger={ledger}
+                  token={snap.token}
+                  submit={submit}
+                  onDone={(entry) => {
+                    setFormKey((k) => k + 1);
+                    setNotice("已记下这一笔");
+                    setTab("details");
+                    setMonth(entry.occurredAt.slice(0, 7));
+                    setFilter("all");
+                    setAccountFilter("");
+                    setTagFilter("");
+                    setSearch("");
+                  }}
+                />
               </View>
             )}
-            {tab === "assets" && (
+            {tab === "assets" && simple && (
+              <SimpleAssetView
+                ledger={ledger}
+                openCheckpoint={() => setAssetSetup("simple")}
+                openVaultPreview={() => openVaultPreview("assets")}
+                showVaultPreviewLabel={vaultPreviewHint.visible}
+              />
+            )}
+            {tab === "assets" && wealth && (
               <>
                 <View style={s.hero}>
                   <AssetPeekAmount
-                    label="净资产"
+                    label={wealth.quickEntryCount ? "估算净资产" : "净资产"}
                     value={`¥ ${amountText(wealth.netMinor)}`}
                   />
+                  {wealth.quickEntryCount > 0 && (
+                    <View style={{ gap: 8 }}>
+                      <View style={s.between}>
+                        <Text style={s.muted}>账户净额</Text>
+                        <AssetValue
+                          value={`¥ ${amountText(wealth.accountNetMinor)}`}
+                        />
+                      </View>
+                      <View style={s.between}>
+                        <Text style={s.muted}>
+                          快速记调整 · {wealth.quickEntryCount} 笔
+                        </Text>
+                        <AssetValue
+                          value={`${wealth.quickChangeMinor > 0 ? "+" : ""}${amountText(wealth.quickChangeMinor)}`}
+                        />
+                      </View>
+                      <Button
+                        secondary
+                        onPress={() => {
+                          const operationId = randomUUID();
+                          showConfirm(
+                            "核对快速收支",
+                            "请先核对各账户的实际余额。确认这些余额已经包含此前的快速收支后，总资产将以账户余额为准，月报和流水照常保留。",
+                            () =>
+                              submit(
+                                { type: "assets.confirmQuick" },
+                                operationId,
+                                snap.token,
+                              ),
+                            "快速收支已核对",
+                            "确认已计入余额",
+                          );
+                        }}
+                      >
+                        已计入账户余额
+                      </Button>
+                    </View>
+                  )}
                   {appearance.vaultEnabled && (
                     <LittleVault
                       netMinor={wealth.netMinor}
@@ -2593,9 +3170,9 @@ export function LedgerApp({
                             {a.kind === "investment" && (
                               <Pressable
                                 accessibilityRole="button"
-                                accessibilityLabel={`盘点：${a.name}`}
+                                accessibilityLabel={`编辑账户：${a.name}`}
                                 style={s.inlineAction}
-                                onPress={() => setReconciling(a)}
+                                onPress={() => setEditingAccount(a)}
                               >
                                 <Text
                                   style={[
@@ -2603,7 +3180,7 @@ export function LedgerApp({
                                     { color: c.brand, textAlign: "right" },
                                   ]}
                                 >
-                                  盘点 ›
+                                  编辑 ›
                                 </Text>
                               </Pressable>
                             )}
@@ -2753,6 +3330,19 @@ export function LedgerApp({
                   <>
                     <Text style={s.muted}>账本偏好</Text>
                     <View style={s.settingsList}>
+                      <SettingsRow
+                        title="记账方式"
+                        description={
+                          simple
+                            ? "简易记账 · 可切换为逐账户记账"
+                            : "逐账户记账 · 可切换为简易记账"
+                        }
+                        icon={SlidersHorizontal}
+                        onPress={() =>
+                          setAssetSetup(simple ? "accounts" : "simple")
+                        }
+                      />
+                      <View style={s.settingsDivider} />
                       <SettingsRow
                         title="标签管理"
                         description="只留下自己常用的标签"
@@ -3151,11 +3741,11 @@ export function LedgerApp({
               value={`¥ ${amountText(balance(ledger, activeAccount.id))}`}
             />
             <SettingsRow
-              title="修改账户名称"
-              description="余额与历史流水保持不变"
+              title="编辑账户"
+              description="修改名称、实际余额或市值"
               icon={Settings}
               onPress={() => {
-                setRenamingAccount(activeAccount);
+                setEditingAccount(activeAccount);
                 setActiveAccount(undefined);
               }}
             />
@@ -3167,18 +3757,6 @@ export function LedgerApp({
                 onPress={() => reopenAccount(activeAccount)}
               />
             )}
-            <SettingsRow
-              disabled={!!activeAccount.archived}
-              title={
-                activeAccount.kind === "investment" ? "更新估值" : "盘点余额"
-              }
-              description="记录实际金额，差额不计入收支"
-              icon={Wallet}
-              onPress={() => {
-                setReconciling(activeAccount);
-                setActiveAccount(undefined);
-              }}
-            />
             <SettingsRow
               disabled={!!activeAccount.archived}
               title={activeAccount.kind === "credit" ? "信用卡还款" : "转账"}
@@ -3271,6 +3849,36 @@ export function LedgerApp({
             ))}
           </Sheet>
         )}
+        {joyBudgetMonth && (
+          <JoyBudgetForm
+            month={joyBudgetMonth}
+            limitMinor={joyFundSummary(ledger, joyBudgetMonth).limitMinor}
+            token={snap.token}
+            submit={submit}
+            close={() => setJoyBudgetMonth(undefined)}
+            onSaved={() => {
+              setJoyBudgetMonth(undefined);
+              setNotice("快乐金额度已保存");
+            }}
+          />
+        )}
+        {assetSetup && (
+          <AssetSetupForm
+            target={assetSetup}
+            ledger={ledger}
+            token={snap.token}
+            submit={submit}
+            close={() => setAssetSetup(undefined)}
+            onSaved={() => {
+              setSpendingBreakdownOpen(assetSetup === "simple");
+              setNotice(
+                assetSetup === "simple" ? "资产盘点已保存" : "已启用逐账户记账",
+              );
+              setTab("assets");
+              setAssetSetup(undefined);
+            }}
+          />
+        )}
         {addAccount && (
           <AccountForm
             token={snap.token}
@@ -3278,21 +3886,17 @@ export function LedgerApp({
             close={() => setAddAccount(false)}
           />
         )}
-        {renamingAccount && (
-          <AccountNameForm
-            account={renamingAccount}
-            token={snap.token}
-            submit={submit}
-            close={() => setRenamingAccount(undefined)}
-          />
-        )}
-        {reconciling && (
-          <ReconcileForm
-            account={reconciling}
+        {editingAccount && (
+          <AccountEditForm
+            account={editingAccount}
             ledger={ledger}
             token={snap.token}
             submit={submit}
-            close={() => setReconciling(undefined)}
+            close={() => setEditingAccount(undefined)}
+            onSaved={() => {
+              setEditingAccount(undefined);
+              setNotice("账户修改已保存");
+            }}
           />
         )}
         {editing && (
@@ -3300,6 +3904,13 @@ export function LedgerApp({
             title={`${kindName[editing.kind]}详情`}
             close={() => setEditing(undefined)}
           >
+            {editing.kind === "expense" && (
+              <DailyCost
+                key={editing.id}
+                ledger={ledger}
+                expenseId={editing.id}
+              />
+            )}
             <EntryForm
               ledger={ledger}
               token={snap.token}
@@ -3352,11 +3963,11 @@ export function LedgerApp({
             <Text style={s.text}>{confirm.text}</Text>
             {confirmError && <Text style={s.error}>{confirmError}</Text>}
             <Button
-              danger
+              danger={!confirm.confirmLabel}
               disabled={confirmBusy}
               onPress={() => void confirmAction()}
             >
-              {confirmBusy ? "处理中…" : "确认执行"}
+              {confirmBusy ? "处理中…" : confirm.confirmLabel || "确认执行"}
             </Button>
             <Button
               secondary
@@ -3367,22 +3978,21 @@ export function LedgerApp({
             </Button>
           </Sheet>
         )}
-        {pendingImport && (
+        {importPreview && (
           <Sheet
             title="确认替换本机账本"
             close={() => {
               if (!backupBusy) setPendingImport(undefined);
             }}
           >
-            <Text style={s.text}>
-              {parseBackup(pendingImport.json).ledger.name}
-            </Text>
+            <Text style={s.text}>{importPreview.ledger.name}</Text>
             <Text style={s.muted}>
-              导出于{" "}
-              {parseBackup(pendingImport.json).exportedAt.replace("T", " ")}\n
-              {parseBackup(pendingImport.json).ledger.accounts.length} 个账户 ·{" "}
-              {parseBackup(pendingImport.json).ledger.entries.length} 笔流水 ·{" "}
-              {parseBackup(pendingImport.json).ledger.reconciliations.length}{" "}
+              导出于 {importPreview.exportedAt.replace("T", " ")}
+              {"\n"}
+              {importPreview.ledger.accounts.length} 个账户 ·{" "}
+              {importPreview.ledger.entries.length} 笔流水 ·{" "}
+              {importPreview.ledger.reconciliations.length +
+                (importPreview.ledger.assetCheckpoints?.length ?? 0)}{" "}
               条盘点
             </Text>
             <Text style={s.text}>

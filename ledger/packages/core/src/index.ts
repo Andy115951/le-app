@@ -72,12 +72,23 @@ export interface Label extends RecordBase {
 export interface Entry extends RecordBase {
   kind: EntryKind;
   amountMinor: number;
-  accountId: string;
+  accountId?: string;
   toAccountId?: string;
   labelId?: string;
+  joyFund?: boolean;
   originalId?: string;
   occurredAt: string;
   note: string;
+}
+export type RecordingMode = "simple" | "accounts";
+export interface AssetAmounts {
+  cashMinor: number;
+  investmentMinor: number;
+  debtMinor: number;
+}
+export interface AssetCheckpoint extends AssetAmounts {
+  occurredAt: string;
+  differenceMinor?: number;
 }
 export interface Reconciliation extends RecordBase {
   accountId: string;
@@ -85,6 +96,10 @@ export interface Reconciliation extends RecordBase {
   occurredAt: string;
   note: string;
 }
+type ReconciliationValues = Pick<
+  Reconciliation,
+  "actualMinor" | "occurredAt" | "note"
+>;
 export interface Audit {
   revision: number;
   at: string;
@@ -99,7 +114,10 @@ export interface Receipt {
   revision: number;
 }
 export interface Ledger {
-  formatVersion: 1;
+  formatVersion: 1 | 2;
+  recordingMode?: RecordingMode;
+  assetCheckpoints?: AssetCheckpoint[];
+  joyBudgets?: Record<string, number>;
   id: string;
   name: string;
   currency: "CNY";
@@ -126,6 +144,13 @@ export type Command =
       id: string;
       expectedVersion: number;
       name: string;
+    }
+  | {
+      type: "account.update";
+      id: string;
+      expectedVersion: number;
+      name?: string;
+      reconciliation?: ReconciliationValues;
     }
   | {
       type: "account.delete";
@@ -162,6 +187,13 @@ export type Command =
       entry: Omit<Entry, "id" | "version">;
     }
   | { type: "entry.delete"; id: string; expectedVersion: number }
+  | { type: "joyBudget.set"; month: string; limitMinor: number }
+  | { type: "assets.confirmQuick" }
+  | ({ type: "assets.checkpoint" } & AssetAmounts)
+  | {
+      type: "ledger.useAccounts";
+      balances: { accountId: string; actualMinor: number }[];
+    }
   | {
       type: "reconcile";
       accountId: string;
@@ -309,16 +341,82 @@ export function emptyLedger(newId: () => string): Ledger {
     receipts: [],
   };
 }
+export function recordingMode(s: Ledger): RecordingMode {
+  return s.recordingMode ?? (s.accounts.length ? "accounts" : "simple");
+}
+
+function setRecordingMode(s: Ledger, mode: RecordingMode) {
+  s.formatVersion = 2;
+  s.recordingMode = mode;
+  s.assetCheckpoints ??= [];
+}
+
+function validateAssetAmounts(amounts: AssetAmounts) {
+  for (const value of [
+    amounts.cashMinor,
+    amounts.investmentMinor,
+    amounts.debtMinor,
+  ]) {
+    minor(value);
+    invariant(value >= 0, "盘点金额不能为负数");
+  }
+  minor(amounts.cashMinor + amounts.investmentMinor);
+}
+
+function validateJoyBudget(month: string, limitMinor: number) {
+  validTime(month + "-01T00:00:00");
+  minor(limitMinor);
+  invariant(limitMinor >= 0, "快乐金额度不能为负数");
+}
+
 /** Strictly validate imported state before any database writes. */
 export function validateLedger(data: unknown): asserts data is Ledger {
   invariant(data && typeof data === "object", "账本格式无效");
   const s = data as Ledger;
   invariant(
-    s.formatVersion === 1,
+    s.formatVersion === 1 || s.formatVersion === 2,
     "不支持此备份格式版本",
     "UNSUPPORTED_VERSION",
   );
+  if (s.formatVersion === 1) {
+    invariant(
+      s.recordingMode === undefined && s.assetCheckpoints === undefined,
+      "旧版账本不能包含简易记账数据",
+    );
+  } else {
+    invariant(
+      s.recordingMode === "simple" || s.recordingMode === "accounts",
+      "记账方式无效",
+    );
+    invariant(
+      Array.isArray(s.assetCheckpoints) && s.assetCheckpoints.length <= 100_000,
+      "资产盘点列表无效",
+    );
+    let previous = "";
+    for (const checkpoint of s.assetCheckpoints) {
+      invariant(checkpoint && typeof checkpoint === "object", "资产盘点无效");
+      validTime(checkpoint.occurredAt);
+      invariant(
+        checkpoint.occurredAt > previous,
+        "资产盘点时间必须按先后顺序排列",
+      );
+      validateAssetAmounts(checkpoint);
+      if (checkpoint.differenceMinor !== undefined)
+        minor(checkpoint.differenceMinor);
+      previous = checkpoint.occurredAt;
+    }
+  }
   id(s.id);
+  if (s.joyBudgets !== undefined) {
+    invariant(
+      s.joyBudgets &&
+        typeof s.joyBudgets === "object" &&
+        !Array.isArray(s.joyBudgets),
+      "快乐金额度格式无效",
+    );
+    for (const [month, limitMinor] of Object.entries(s.joyBudgets))
+      validateJoyBudget(month, limitMinor);
+  }
   text(s.name, 80);
   invariant(
     s.currency === "CNY" && s.timeZone === "Asia/Shanghai",
@@ -388,14 +486,29 @@ export function validateLedger(data: unknown): asserts data is Ledger {
     );
     minor(e.amountMinor);
     invariant(e.amountMinor > 0, "金额应大于零");
-    const a = accounts.get(e.accountId);
-    invariant(a, "流水账户不存在");
+    invariant(
+      e.joyFund === undefined ||
+        (e.kind === "expense" && typeof e.joyFund === "boolean"),
+      "只有支出可以标记快乐金",
+    );
+    const a = e.accountId === undefined ? undefined : accounts.get(e.accountId);
+    invariant(
+      a ||
+        (s.formatVersion === 2 &&
+          e.accountId === undefined &&
+          e.kind !== "transfer"),
+      "流水账户不存在",
+    );
     validTime(e.occurredAt);
-    invariant(e.occurredAt >= a.openedAt, "流水时间不能早于账户的开始记账时间");
+    if (a)
+      invariant(
+        e.occurredAt >= a.openedAt,
+        "流水时间不能早于账户的开始记账时间",
+      );
     text(e.note, 300, false);
     if (e.kind === "transfer") {
       const to = accounts.get(e.toAccountId ?? "");
-      invariant(to && to.id !== a.id, "请选择不同的转入账户");
+      invariant(a && to && to.id !== a.id, "请选择不同的转入账户");
       invariant(
         e.occurredAt >= to.openedAt,
         "转账时间不能早于转入账户的开始记账时间",
@@ -409,7 +522,9 @@ export function validateLedger(data: unknown): asserts data is Ledger {
       invariant(original?.kind === "expense", "退款应关联一笔支出");
       invariant(e.occurredAt >= original.occurredAt, "退款不能早于原支出");
       invariant(
-        e.accountId === original.accountId && !e.labelId,
+        (original.accountId === undefined ||
+          e.accountId === original.accountId) &&
+          !e.labelId,
         "退款使用原支出账户及标签",
       );
     } else {
@@ -455,7 +570,7 @@ export function validateLedger(data: unknown): asserts data is Ledger {
   const operations = new Set<string>();
   for (const r of s.receipts) {
     id(r.operationId);
-    text(r.fingerprint, 4000);
+    text(r.fingerprint, s.formatVersion === 2 ? 20_000_000 : 4000);
     invariant(
       Number.isSafeInteger(r.revision) &&
         r.revision >= 1 &&
@@ -467,7 +582,16 @@ export function validateLedger(data: unknown): asserts data is Ledger {
     operations.add(r.operationId);
   }
   // A malformed backup must not introduce balances beyond exact integer arithmetic.
-  for (const a of s.accounts) minor(balance(s, a.id, "2199-12-31T23:59:59"));
+  const lastSupportedTime = "2199-12-31T23:59:59";
+  if (
+    recordingMode(s) === "accounts" &&
+    s.entries.some((entry) => entry.accountId === undefined)
+  ) {
+    assets(s, lastSupportedTime);
+  } else {
+    for (const a of s.accounts) minor(balance(s, a.id, lastSupportedTime));
+    if (recordingMode(s) === "simple") simpleAssets(s, lastSupportedTime);
+  }
 }
 export function accountUsage(state: Ledger, accountId: string) {
   return {
@@ -484,6 +608,29 @@ export function accountUsage(state: Ledger, accountId: string) {
       (record) => record.accountId === accountId,
     ).length,
   };
+}
+
+function appendReconciliation(
+  state: Ledger,
+  accountId: string,
+  values: ReconciliationValues,
+  newId: () => string,
+) {
+  invariant(
+    !state.accounts.find((account) => account.id === accountId)?.archived,
+    "请先恢复归档账户，再新增盘点",
+    "ACCOUNT_ARCHIVED",
+  );
+  const record = {
+    id: newId(),
+    version: 1,
+    accountId,
+    actualMinor: values.actualMinor,
+    occurredAt: values.occurredAt,
+    note: values.note,
+  };
+  state.reconciliations.push(record);
+  return record.id;
 }
 export function execute(
   state: Ledger,
@@ -543,6 +690,22 @@ export function execute(
       a.name = command.name.trim();
       a.version++;
       resultId = a.id;
+      break;
+    }
+    case "account.update": {
+      const account = checked(s.accounts, command.id, command.expectedVersion);
+      invariant(
+        command.name !== undefined || command.reconciliation,
+        "请填写需要修改的内容",
+      );
+      if (command.name !== undefined) {
+        text(command.name, 40);
+        account.name = command.name.trim();
+        account.version++;
+      }
+      if (command.reconciliation)
+        appendReconciliation(s, account.id, command.reconciliation, ctx.newId);
+      resultId = account.id;
       break;
     }
     case "account.archive": {
@@ -638,25 +801,48 @@ export function execute(
       break;
     }
     case "entry.create": {
+      const mode = recordingMode(s);
+      const { kind, accountId, occurredAt } = command.entry;
       invariant(
-        !s.accounts.some(
-          (a) =>
-            a.archived &&
-            (a.id === command.entry.accountId ||
-              a.id === command.entry.toAccountId),
-        ),
+        mode === "accounts" ||
+          kind === "refund" ||
+          (kind !== "transfer" && accountId === undefined),
+        "简易记账只记录收支和退款",
+      );
+      if (accountId === undefined) {
+        invariant(kind !== "transfer", "请选择转出账户");
+        invariant(occurredAt <= ctx.now, "记账时间不能晚于现在");
+        setRecordingMode(s, mode);
+      }
+      invariant(
+        (mode === "simple" && kind === "refund") ||
+          !s.accounts.some(
+            (a) =>
+              a.archived &&
+              (a.id === command.entry.accountId ||
+                a.id === command.entry.toAccountId),
+          ),
         "请先恢复归档账户，再新增流水",
         "ACCOUNT_ARCHIVED",
       );
       const e = { ...command.entry, id: ctx.newId(), version: 1 };
       s.entries.push(e);
-      if (!s.accounts.find((a) => a.id === e.accountId)?.archived)
+      if (
+        e.accountId &&
+        !s.accounts.find((a) => a.id === e.accountId)?.archived
+      )
         s.defaultAccountId = e.accountId;
       resultId = e.id;
       break;
     }
     case "entry.update": {
       const e = checked(s.entries, command.id, command.expectedVersion);
+      invariant(
+        (e.accountId === undefined) === (command.entry.accountId === undefined),
+        "请保留这笔流水原有的记账方式",
+      );
+      if (e.accountId === undefined)
+        invariant(command.entry.occurredAt <= ctx.now, "记账时间不能晚于现在");
       const previousAccounts = [e.accountId, e.toAccountId];
       invariant(
         !s.accounts.some(
@@ -670,6 +856,8 @@ export function execute(
         "ACCOUNT_ARCHIVED",
       );
       invariant(e.kind === command.entry.kind, "修改流水时不能更改交易类型");
+      const joyFund =
+        command.entry.joyFund === undefined ? e.joyFund : command.entry.joyFund;
       Object.assign(e, {
         ...command.entry,
         id: e.id,
@@ -677,8 +865,12 @@ export function execute(
         toAccountId: command.entry.toAccountId,
         labelId: command.entry.labelId,
         originalId: command.entry.originalId,
+        ...(joyFund !== undefined && { joyFund }),
       });
-      if (!s.accounts.find((a) => a.id === e.accountId)?.archived)
+      if (
+        e.accountId &&
+        !s.accounts.find((a) => a.id === e.accountId)?.archived
+      )
         s.defaultAccountId = e.accountId;
       resultId = e.id;
       break;
@@ -693,22 +885,81 @@ export function execute(
       resultId = command.id;
       break;
     }
-    case "reconcile": {
+    case "joyBudget.set": {
+      validateJoyBudget(command.month, command.limitMinor);
+      (s.joyBudgets ??= {})[command.month] = command.limitMinor;
+      break;
+    }
+    case "assets.confirmQuick": {
       invariant(
-        !s.accounts.find((a) => a.id === command.accountId)?.archived,
-        "请先恢复归档账户，再新增盘点",
-        "ACCOUNT_ARCHIVED",
+        recordingMode(s) === "accounts" &&
+          quickAssetAdjustment(s, ctx.now).count > 0,
+        "没有需要核对的快速收支",
       );
-      const r = {
-        id: ctx.newId(),
-        version: 1,
-        accountId: command.accountId,
-        actualMinor: command.actualMinor,
-        occurredAt: command.occurredAt,
-        note: command.note,
-      };
-      s.reconciliations.push(r);
-      resultId = r.id;
+      break;
+    }
+    case "assets.checkpoint": {
+      const { cashMinor, investmentMinor, debtMinor } = command;
+      const amounts = { cashMinor, investmentMinor, debtMinor };
+      validateAssetAmounts(amounts);
+      const previous = s.assetCheckpoints?.at(-1);
+      invariant(
+        !previous || previous.occurredAt < ctx.now,
+        "盘点时间必须晚于上次盘点，请稍后重试",
+      );
+      const estimate =
+        recordingMode(s) === "simple" ? simpleAssets(s, ctx.now) : null;
+      setRecordingMode(s, "simple");
+      s.assetCheckpoints!.push({
+        ...amounts,
+        occurredAt: ctx.now,
+        ...(estimate && {
+          differenceMinor:
+            cashMinor + investmentMinor - debtMinor - estimate.netMinor,
+        }),
+      });
+      break;
+    }
+    case "ledger.useAccounts": {
+      invariant(recordingMode(s) === "simple", "当前已经使用逐账户记账");
+      const active = s.accounts.filter(
+        (account) => account.openedAt <= ctx.now,
+      );
+      invariant(Array.isArray(command.balances), "账户盘点格式无效");
+      const balances = new Map(
+        command.balances.map(({ accountId, actualMinor }) => [
+          accountId,
+          actualMinor,
+        ]),
+      );
+      invariant(
+        balances.size === active.length &&
+          command.balances.length === active.length,
+        "请盘点所有已有账户",
+      );
+      for (const account of active) {
+        const actualMinor = balances.get(account.id);
+        minor(actualMinor);
+        invariant(
+          !s.reconciliations.some(
+            (r) => r.accountId === account.id && r.occurredAt === ctx.now,
+          ),
+          "已有同一时刻的账户盘点，请稍后重试",
+        );
+        s.reconciliations.push({
+          id: ctx.newId(),
+          version: 1,
+          accountId: account.id,
+          actualMinor,
+          occurredAt: ctx.now,
+          note: "启用逐账户记账",
+        });
+      }
+      setRecordingMode(s, "accounts");
+      break;
+    }
+    case "reconcile": {
+      resultId = appendReconciliation(s, command.accountId, command, ctx.newId);
       break;
     }
     case "reconciliation.delete":
@@ -725,12 +976,12 @@ export function execute(
     source: ctx.source,
     at: ctx.now,
     action: command.type,
-    recordId: resultId,
+    ...(resultId !== undefined && { recordId: resultId }),
   });
   s.receipts.push({
     operationId: ctx.operationId,
     fingerprint,
-    resultId,
+    ...(resultId !== undefined && { resultId }),
     revision: s.revision,
   });
   validateLedger(s);
@@ -774,6 +1025,38 @@ export function balance(
     }
   return value;
 }
+/** A confirmed account review covers unassigned flows through that wall-clock time. */
+function quickAssetAdjustment(s: Ledger, asOf: string) {
+  let coveredThrough = "";
+  for (const event of s.audit) {
+    if (
+      (event.action === "assets.confirmQuick" ||
+        event.action === "ledger.useAccounts") &&
+      event.at <= asOf &&
+      event.at > coveredThrough
+    )
+      coveredThrough = event.at;
+  }
+  let count = 0;
+  let total = 0n;
+  for (const entry of s.entries) {
+    if (
+      entry.accountId !== undefined ||
+      entry.occurredAt <= coveredThrough ||
+      entry.occurredAt > asOf ||
+      entry.kind === "transfer"
+    )
+      continue;
+    count++;
+    total += BigInt(
+      entry.kind === "expense" ? -entry.amountMinor : entry.amountMinor,
+    );
+  }
+  const minorChange = Number(total);
+  minor(minorChange);
+  return { count, minorChange };
+}
+
 export function assets(s: Ledger, asOf = nowInLedger()) {
   const accounts = s.accounts.map((a) => ({
     ...a,
@@ -794,14 +1077,141 @@ export function assets(s: Ledger, asOf = nowInLedger()) {
   );
   minor(assetMinor);
   minor(debtMinor);
+  const accountNetMinor = assetMinor - debtMinor;
+  const { count: quickEntryCount, minorChange: quickChangeMinor } =
+    recordingMode(s) === "accounts"
+      ? quickAssetAdjustment(s, asOf)
+      : { count: 0, minorChange: 0 };
+  const netMinor = accountNetMinor + quickChangeMinor;
+  minor(netMinor);
   return {
     asOf,
     assetMinor,
     debtMinor,
-    netMinor: assetMinor - debtMinor,
+    accountNetMinor,
+    quickEntryCount,
+    quickChangeMinor,
+    netMinor,
     accounts,
   };
 }
+
+/** The checkpoint covers every movement through its timestamp. Later transfers have zero net effect. */
+export function simpleAssets(s: Ledger, asOf = nowInLedger()) {
+  const checkpoint = s.assetCheckpoints
+    ?.filter((item) => item.occurredAt <= asOf)
+    .at(-1);
+  if (!checkpoint) return null;
+  let change = 0n;
+  for (const entry of s.entries) {
+    if (
+      entry.occurredAt <= checkpoint.occurredAt ||
+      entry.occurredAt > asOf ||
+      entry.kind === "transfer"
+    )
+      continue;
+    change += BigInt(
+      entry.kind === "expense" ? -entry.amountMinor : entry.amountMinor,
+    );
+  }
+  const changeMinor = Number(change);
+  minor(changeMinor);
+  const checkpointNetMinor =
+    checkpoint.cashMinor + checkpoint.investmentMinor - checkpoint.debtMinor;
+  const netMinor = checkpointNetMinor + changeMinor;
+  minor(netMinor);
+  return { asOf, checkpoint, checkpointNetMinor, changeMinor, netMinor };
+}
+
+export function assetSummary(s: Ledger, asOf = nowInLedger()) {
+  const mode = recordingMode(s);
+  if (mode === "accounts") {
+    const { accounts: _, ...totals } = assets(s, asOf);
+    return { mode, ...totals };
+  }
+  const estimate = simpleAssets(s, asOf);
+  return {
+    mode,
+    asOf,
+    netMinor: estimate?.netMinor ?? null,
+    assetMinor: null,
+    debtMinor: null,
+    checkpoint: estimate?.checkpoint ?? null,
+    checkpointNetMinor: estimate?.checkpointNetMinor ?? null,
+    changeMinor: estimate?.changeMinor ?? null,
+  };
+}
+
+export function accountSummaries(s: Ledger) {
+  return recordingMode(s) === "accounts"
+    ? assets(s).accounts
+    : s.accounts.map((account) => ({ ...account, balanceMinor: null }));
+}
+/** Count Shanghai calendar days, including the purchase date. */
+export function expenseDailyCost(
+  s: Ledger,
+  expenseId: string,
+  asOf = nowInLedger(),
+) {
+  const expense = s.entries.find((entry) => entry.id === expenseId);
+  if (expense?.kind !== "expense" || expense.occurredAt > asOf) return null;
+
+  const purchaseDay = Date.parse(
+    expense.occurredAt.slice(0, 10) + "T00:00:00Z",
+  );
+  const currentDay = Date.parse(asOf.slice(0, 10) + "T00:00:00Z");
+  const days = (currentDay - purchaseDay) / 86_400_000 + 1;
+  const refundedMinor = s.entries.reduce(
+    (total, entry) =>
+      entry.kind === "refund" &&
+      entry.originalId === expense.id &&
+      entry.occurredAt <= asOf
+        ? total + entry.amountMinor
+        : total,
+    0,
+  );
+  const netMinor = expense.amountMinor - refundedMinor;
+  return {
+    days,
+    netMinor,
+    refundedMinor,
+    dailyMinor: Math.round(netMinor / days),
+  };
+}
+
+export function joyFundSummary(s: Ledger, month: string) {
+  const budgets = s.joyBudgets ?? {};
+  const effectiveMonth = Object.keys(budgets)
+    .filter((start) => start <= month)
+    .sort()
+    .at(-1);
+  const limitMinor =
+    effectiveMonth === undefined ? undefined : budgets[effectiveMonth];
+  const expenses = new Set<string>();
+  let spent = 0n;
+  for (const entry of s.entries) {
+    if (
+      entry.kind !== "expense" ||
+      !entry.joyFund ||
+      !entry.occurredAt.startsWith(month)
+    )
+      continue;
+    expenses.add(entry.id);
+    spent += BigInt(entry.amountMinor);
+  }
+  // A refund restores the allowance of the month that paid for the purchase.
+  for (const entry of s.entries)
+    if (
+      entry.kind === "refund" &&
+      entry.originalId &&
+      expenses.has(entry.originalId)
+    )
+      spent -= BigInt(entry.amountMinor);
+  const spentMinor = Number(spent);
+  minor(spentMinor);
+  return { limitMinor, spentMinor };
+}
+
 export function report(s: Ledger, month: string) {
   invariant(/^\d{4}-(0[1-9]|1[0-2])$/.test(month), "月份格式应为 YYYY-MM");
   let incomeMinor = 0,
@@ -834,7 +1244,7 @@ export function report(s: Ledger, month: string) {
 }
 export interface Backup {
   kind: "ledger-backup";
-  formatVersion: 1;
+  formatVersion: 1 | 2;
   exportedAt: string;
   ledger: Ledger;
 }
@@ -843,7 +1253,7 @@ export function exportBackup(s: Ledger, at = nowInLedger()): string {
   return JSON.stringify(
     {
       kind: "ledger-backup",
-      formatVersion: 1,
+      formatVersion: s.formatVersion,
       exportedAt: at,
       ledger: s,
     } satisfies Backup,
@@ -860,11 +1270,17 @@ export function parseBackup(json: string): Backup {
     throw new LedgerError("INVALID_BACKUP", "备份不是有效的 JSON");
   }
   invariant(
-    b && b.kind === "ledger-backup" && b.formatVersion === 1,
+    b &&
+      b.kind === "ledger-backup" &&
+      (b.formatVersion === 1 || b.formatVersion === 2),
     "不支持此备份格式",
     "UNSUPPORTED_VERSION",
   );
   validTime(b.exportedAt);
   validateLedger(b.ledger);
+  invariant(
+    b.formatVersion === b.ledger.formatVersion,
+    "备份与账本格式版本不一致",
+  );
   return b;
 }

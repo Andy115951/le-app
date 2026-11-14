@@ -2,14 +2,19 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   assets,
+  assetSummary,
   balance,
   emptyLedger,
   execute,
+  expenseDailyCost,
   exportBackup,
+  joyFundSummary,
   parseBackup,
   parseMoney,
   money,
   report,
+  recordingMode,
+  simpleAssets,
   validateLedger,
   defaultLabelIcon,
   type Command,
@@ -247,7 +252,7 @@ test("backup roundtrip validates refs, IDs, integers, versions and calendar date
   assert.deepEqual(parseBackup(exportBackup(s)).ledger, s);
   for (const modify of [
     (x: Ledger) => {
-      x.formatVersion = 2 as 1;
+      x.formatVersion = 2; // v2 requires explicit mode and checkpoint fields.
     },
     (x: Ledger) => {
       x.accounts.push({ ...x.accounts[0] });
@@ -506,4 +511,312 @@ test("archiving all accounts clears the default; reopening one restores a usable
   }).state;
   assert.equal(state.defaultAccountId, a.id);
   assert.equal(state.accounts[0].archived, true);
+});
+
+test("simple entries need no account or checkpoint and still count by month and label", () => {
+  const fresh = emptyLedger(newId);
+  assert.equal(recordingMode(fresh), "simple");
+  const labelId = fresh.labels.find(
+    (label) => label.direction === "expense",
+  )!.id;
+  const { state, resultId } = run(fresh, {
+    type: "entry.create",
+    entry: {
+      kind: "expense",
+      labelId,
+      amountMinor: 3_800,
+      occurredAt: "2026-03-01T12:00:00",
+      note: "",
+    },
+  });
+  assert.equal(state.entries[0].id, resultId);
+  assert.equal(state.entries[0].accountId, undefined);
+  assert.equal(report(state, "2026-03").byLabel[labelId], 3_800);
+  assert.equal(assetSummary(state).netMinor, null);
+  assert.deepEqual(parseBackup(exportBackup(state)).ledger, state);
+});
+
+test("simple net assets use the latest checkpoint and actual flow dates across months", () => {
+  let state = fixture();
+  const initial = state;
+  const save = (command: Command, now: string) => {
+    const result = execute(state, command, {
+      newId,
+      operationId: newId(),
+      source: "ui",
+      now,
+    });
+    state = result.state;
+    return result.resultId!;
+  };
+  const checkpointAt = "2026-03-15T12:00:00";
+  const april = "2026-04-03T12:00:00";
+  const oldExpense = save(
+    {
+      type: "entry.create",
+      entry: entry(state.accounts[0].id, "expense", 10_000),
+    },
+    checkpointAt,
+  );
+  const transferAt = "2026-03-16T12:00:00";
+  save(
+    {
+      type: "entry.create",
+      entry: entry(state.accounts[0].id, "transfer", 5_000, {
+        toAccountId: state.accounts[2].id,
+        occurredAt: transferAt,
+      }),
+    },
+    transferAt,
+  );
+  save(
+    {
+      type: "assets.checkpoint",
+      cashMinor: 80_000,
+      investmentMinor: 55_000,
+      debtMinor: 10_000,
+    },
+    checkpointAt,
+  );
+  const expenses = [
+    ["2026-03-14T12:00:00", 2_000],
+    [checkpointAt, 1_000],
+    [april, 3_000],
+  ] as const;
+  let simpleExpense = "";
+  for (const [occurredAt, amountMinor] of expenses) {
+    simpleExpense = save(
+      {
+        type: "entry.create",
+        entry: { kind: "expense", amountMinor, occurredAt, note: "" },
+      },
+      april,
+    );
+  }
+  save(
+    {
+      type: "entry.create",
+      entry: entry(state.accounts[0].id, "refund", 1_000, {
+        originalId: oldExpense,
+        occurredAt: april,
+      }),
+    },
+    april,
+  );
+  assert.equal(report(state, "2026-03").expenseMinor, 13_000);
+  assert.equal(report(state, "2026-04").expenseMinor, 2_000);
+  assert.equal(simpleAssets(state, april)?.netMinor, 123_000);
+
+  const secondCheckpoint = "2026-04-04T12:00:00";
+  save(
+    {
+      type: "assets.checkpoint",
+      cashMinor: 74_000,
+      investmentMinor: 60_000,
+      debtMinor: 10_000,
+    },
+    secondCheckpoint,
+  );
+  assert.equal(
+    simpleAssets(state, secondCheckpoint)?.checkpoint.differenceMinor,
+    1_000,
+  );
+  assert.equal(simpleAssets(state, secondCheckpoint)?.netMinor, 124_000);
+  assert.deepEqual(state.accounts, initial.accounts);
+
+  const balances = state.accounts.map((account) => ({
+    accountId: account.id,
+    actualMinor: account.openingMinor,
+  }));
+  const switchAt = "2026-04-05T12:00:00";
+  assert.throws(
+    () =>
+      save(
+        { type: "ledger.useAccounts", balances: balances.slice(1) },
+        switchAt,
+      ),
+    /盘点/,
+  );
+  save({ type: "ledger.useAccounts", balances }, switchAt);
+  assert.equal(recordingMode(state), "accounts");
+  assert.equal(assets(state, switchAt).netMinor, 140_000);
+  const refundAt = "2026-04-06T12:00:00";
+  save(
+    {
+      type: "entry.create",
+      entry: entry(state.accounts[0].id, "refund", 500, {
+        originalId: simpleExpense,
+        occurredAt: refundAt,
+      }),
+    },
+    refundAt,
+  );
+  assert.equal(assets(state, refundAt).netMinor, 140_500);
+  assert.equal(report(state, "2026-04").expenseMinor, 1_500);
+  const restored = parseBackup(exportBackup(state)).ledger;
+  assert.equal(restored.recordingMode, "accounts");
+  assert.equal(restored.assetCheckpoints?.length, 2);
+  assert.equal(
+    restored.entries.find((item) => item.id === simpleExpense)?.accountId,
+    undefined,
+  );
+});
+
+test("editing account name and balance writes one revision and rejects a partial change", () => {
+  const state = fixture();
+  const account = state.accounts[0];
+  const oldName = account.name;
+  const command: Command = {
+    type: "account.update",
+    id: account.id,
+    expectedVersion: account.version,
+    name: "Synthetic renamed cash",
+    reconciliation: {
+      actualMinor: 81_000,
+      occurredAt: "2026-03-15T12:00:00",
+      note: "",
+    },
+  };
+  assert.throws(
+    () =>
+      run(state, {
+        ...command,
+        reconciliation: {
+          ...command.reconciliation!,
+          occurredAt: "2025-12-31T12:00:00",
+        },
+      }),
+    /开始记账时间/,
+  );
+  assert.equal(state.accounts[0].name, oldName);
+  assert.equal(state.reconciliations.length, 0);
+
+  const edited = run(state, command).state;
+  assert.equal(edited.revision, state.revision + 1);
+  assert.equal(edited.accounts[0].name, command.name);
+  assert.equal(balance(edited, account.id, "2026-03-15T12:00:00"), 81_000);
+  assert.equal(edited.reconciliations.length, 1);
+  assert.deepEqual(report(edited, "2026-03"), report(state, "2026-03"));
+
+  const renamed = run(edited, {
+    type: "account.update",
+    id: account.id,
+    expectedVersion: edited.accounts[0].version,
+    name: "Synthetic name only",
+  }).state;
+  assert.equal(renamed.reconciliations.length, 1);
+  assert.equal(balance(renamed, account.id, "2026-03-15T12:00:00"), 81_000);
+});
+
+test("daily purchase cost counts calendar days and refunds through the calculation time", () => {
+  const purchaseAt = "2026-01-31T23:50:00";
+  const { state, resultId } = run(emptyLedger(newId), {
+    type: "entry.create",
+    entry: {
+      kind: "expense",
+      amountMinor: 100_000,
+      occurredAt: purchaseAt,
+      note: "Synthetic phone purchase",
+    },
+  });
+  const refundAt = "2026-02-01T10:00:00";
+  const refunded = run(state, {
+    type: "entry.create",
+    entry: {
+      kind: "refund",
+      originalId: resultId,
+      amountMinor: 20_000,
+      occurredAt: refundAt,
+      note: "",
+    },
+  }).state;
+  const id = resultId!;
+  assert.equal(expenseDailyCost(refunded, id, "2026-01-31T23:49:59"), null);
+  assert.deepEqual(expenseDailyCost(refunded, id, purchaseAt), {
+    days: 1,
+    netMinor: 100_000,
+    refundedMinor: 0,
+    dailyMinor: 100_000,
+  });
+  assert.equal(
+    expenseDailyCost(refunded, id, "2026-02-01T00:00:00")?.dailyMinor,
+    50_000,
+  );
+  assert.deepEqual(expenseDailyCost(refunded, id, refundAt), {
+    days: 2,
+    netMinor: 80_000,
+    refundedMinor: 20_000,
+    dailyMinor: 40_000,
+  });
+  assert.equal(
+    expenseDailyCost(refunded, id, "2026-02-02T00:00:00")?.dailyMinor,
+    26_667,
+  );
+});
+
+test("joy allowance carries its limit forward, counts marked spending, and credits the purchase month", () => {
+  let state = fixture();
+  const accountId = state.accounts[0].id;
+  const labelId = state.labels.find(
+    (label) => label.direction === "expense",
+  )!.id;
+  const save = (command: Command) => {
+    const result = run(state, command);
+    state = result.state;
+    return result.resultId;
+  };
+  save({ type: "joyBudget.set", month: "2026-01", limitMinor: 100_000 });
+  save({ type: "joyBudget.set", month: "2026-03", limitMinor: 200_000 });
+  const purchased = save({
+    type: "entry.create",
+    entry: entry(accountId, "expense", 30_000, {
+      joyFund: true,
+      labelId,
+      occurredAt: "2026-02-27T12:00:00",
+    }),
+  });
+  save({
+    type: "entry.create",
+    entry: entry(accountId, "expense", 15_000, {
+      labelId,
+      occurredAt: "2026-02-27T14:00:00",
+    }),
+  });
+  save({
+    type: "entry.create",
+    entry: entry(accountId, "refund", 10_000, { originalId: purchased }),
+  });
+  assert.deepEqual(joyFundSummary(state, "2026-02"), {
+    limitMinor: 100_000,
+    spentMinor: 20_000,
+  });
+  assert.deepEqual(joyFundSummary(state, "2026-03"), {
+    limitMinor: 200_000,
+    spentMinor: 0,
+  });
+  assert.equal(report(state, "2026-02").byLabel[labelId], 45_000);
+  assert.equal(report(state, "2026-03").expenseMinor, -10_000);
+  const {
+    id,
+    version,
+    joyFund: _,
+    ...details
+  } = state.entries.find((item) => item.id === purchased)!;
+  save({
+    type: "entry.update",
+    id,
+    expectedVersion: version,
+    entry: { ...details, note: "Synthetic edit" },
+  });
+  assert.equal(joyFundSummary(state, "2026-02").spentMinor, 20_000);
+  save({
+    type: "entry.update",
+    id,
+    expectedVersion: version + 1,
+    entry: { ...details, joyFund: false },
+  });
+  assert.equal(joyFundSummary(state, "2026-02").spentMinor, 0);
+  const restored = parseBackup(exportBackup(state)).ledger;
+  assert.equal(restored.formatVersion, 1);
+  assert.deepEqual(restored.joyBudgets, state.joyBudgets);
 });

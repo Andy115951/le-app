@@ -4,7 +4,13 @@ import { randomUUID } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { assets, exportBackup, nowInLedger, type Command } from "@ledger/core";
+import {
+  assets,
+  exportBackup,
+  nowInLedger,
+  report,
+  type Command,
+} from "@ledger/core";
 import { openNodeLedger, nodeDriver } from "../src/node";
 import { LedgerRepository, type SqlDriver } from "../src/index";
 const ctx = () => ({
@@ -247,6 +253,182 @@ test("a failed account delete rolls back both deleted rows and its automatic bac
     fail = false;
     assert.deepEqual(await repo.snapshot(), current);
     assert.equal((await repo.backups()).length, 0);
+  } finally {
+    await repo.close();
+  }
+});
+
+test("switching an existing SQLite ledger to simple mode backs it up and restores the new format", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "ledger-synthetic-"));
+  const path = join(directory, "test.sqlite");
+  let repo = await openNodeLedger(path);
+  try {
+    const empty = await repo.snapshot();
+    const previous = await repo.run(
+      {
+        type: "account.create",
+        name: "Synthetic cash",
+        kind: "cash",
+        openingMinor: 20_000,
+        openedAt: "2026-01-01T00:00:00",
+      },
+      ctx(),
+      { token: empty.token },
+    );
+    const command: Command = {
+      type: "assets.checkpoint",
+      cashMinor: 20_000,
+      investmentMinor: 5_000,
+      debtMinor: 500,
+    };
+    const operation = { ...ctx(), now: "2026-03-15T12:00:00" };
+    const switched = await repo.run(command, operation, {
+      token: previous.token,
+    });
+    assert.equal(switched.ledger.formatVersion, 2);
+    assert.deepEqual(
+      JSON.parse(await repo.readBackup(switched.backupId!)).ledger,
+      previous.ledger,
+    );
+    assert.equal(
+      (await repo.run(command, operation, { token: previous.token })).replayed,
+      true,
+    );
+    assert.equal((await repo.backups()).length, 1);
+    await repo.close();
+    repo = await openNodeLedger(path);
+    assert.deepEqual((await repo.snapshot()).ledger, switched.ledger);
+    const restored = await repo.restore(
+      exportBackup(switched.ledger),
+      switched.token,
+      ctx(),
+    );
+    assert.deepEqual(
+      restored.ledger.assetCheckpoints,
+      switched.ledger.assetCheckpoints,
+    );
+    assert.equal(restored.ledger.recordingMode, "simple");
+  } finally {
+    await repo.close();
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test("account-based books can record only spending without losing accounts or changing modes", async () => {
+  const repo = await openNodeLedger(":memory:");
+  try {
+    const initial = await repo.snapshot();
+    const oldBook = await repo.run(
+      {
+        type: "account.create",
+        kind: "cash",
+        name: "Synthetic bank",
+        openedAt: "2026-01-01T00:00:00",
+        openingMinor: 10_000,
+      },
+      ctx(),
+      { token: initial.token },
+    );
+    const spend = await repo.run(
+      {
+        type: "entry.create",
+        entry: {
+          kind: "expense",
+          amountMinor: 3_000,
+          occurredAt: "2026-03-01T12:00:00",
+          note: "Synthetic expense",
+        },
+      },
+      ctx(),
+      { token: oldBook.token },
+    );
+    const accountId = oldBook.ledger.accounts[0].id;
+    assert.equal(spend.ledger.recordingMode, "accounts");
+    assert.equal(spend.ledger.defaultAccountId, accountId);
+    assert.equal(spend.ledger.formatVersion, 2);
+    const spendingAssets = assets(spend.ledger, "2026-03-03T00:00:00");
+    assert.equal(spendingAssets.accounts[0].balanceMinor, 10_000);
+    assert.equal(spendingAssets.quickChangeMinor, -3_000);
+    assert.equal(spendingAssets.netMinor, 7_000);
+    assert.equal(report(spend.ledger, "2026-03").expenseMinor, 3_000);
+    assert.equal(
+      JSON.parse(await repo.readBackup(spend.backupId!)).ledger.formatVersion,
+      1,
+    );
+
+    const refund = await repo.run(
+      {
+        type: "entry.create",
+        entry: {
+          kind: "refund",
+          originalId: spend.resultId,
+          amountMinor: 1_000,
+          occurredAt: "2026-03-02T12:00:00",
+          note: "",
+        },
+      },
+      ctx(),
+      { token: spend.token },
+    );
+    const exact = await repo.run(
+      {
+        type: "entry.create",
+        entry: {
+          kind: "expense",
+          accountId,
+          amountMinor: 500,
+          occurredAt: "2026-03-02T12:00:00",
+          note: "",
+        },
+      },
+      ctx(),
+      { token: refund.token },
+    );
+    assert.equal(report(exact.ledger, "2026-03").expenseMinor, 2_500);
+    const mixedAssets = assets(exact.ledger, "2026-03-03T00:00:00");
+    assert.equal(mixedAssets.accounts[0].balanceMinor, 9_500);
+    assert.equal(mixedAssets.quickChangeMinor, -2_000);
+    assert.equal(mixedAssets.netMinor, 7_500);
+
+    const reconciled = await repo.run(
+      {
+        type: "reconcile",
+        accountId,
+        actualMinor: 7_500,
+        occurredAt: "2026-03-03T00:00:00",
+        note: "",
+      },
+      { ...ctx(), now: "2026-03-03T00:00:00" },
+      { token: exact.token },
+    );
+    const confirmed = await repo.run(
+      { type: "assets.confirmQuick" },
+      { ...ctx(), now: "2026-03-03T00:00:01" },
+      { token: reconciled.token },
+    );
+    assert.equal(
+      assets(confirmed.ledger, "2026-03-03T00:00:01").netMinor,
+      7_500,
+    );
+    assert.equal(
+      assets(confirmed.ledger, "2026-03-03T00:00:01").quickEntryCount,
+      0,
+    );
+    assert.equal(report(confirmed.ledger, "2026-03").expenseMinor, 2_500);
+    const next = await repo.run(
+      {
+        type: "entry.create",
+        entry: {
+          kind: "expense",
+          amountMinor: 300,
+          occurredAt: "2026-03-04T00:00:00",
+          note: "",
+        },
+      },
+      { ...ctx(), now: "2026-03-04T00:00:00" },
+      { token: confirmed.token },
+    );
+    assert.equal(assets(next.ledger, "2026-03-04T00:00:00").netMinor, 7_200);
   } finally {
     await repo.close();
   }

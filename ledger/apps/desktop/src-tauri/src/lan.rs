@@ -50,7 +50,7 @@ fn summary(backup: &str) -> Result<Value, String> {
         return Err("账本超过 20 MB 限制".into());
     }
     let b: Value = serde_json::from_str(backup).map_err(|_| "备份格式无效")?;
-    if b["kind"] != "ledger-backup" || b["formatVersion"] != 1 {
+    if b["kind"] != "ledger-backup" || !matches!(b["formatVersion"].as_u64(), Some(1 | 2)) {
         return Err("备份格式无效".into());
     }
     let len = |key: &str| {
@@ -59,9 +59,12 @@ fn summary(backup: &str) -> Result<Value, String> {
             .map(|a| a.len())
             .ok_or("备份格式无效")
     };
-    Ok(
-        json!({"accounts":len("accounts")?,"entries":len("entries")?,"reconciliations":len("reconciliations")?,"exportedAt":b["exportedAt"]}),
-    )
+    let checkpoints = if b["formatVersion"] == 2 {
+        len("assetCheckpoints")?
+    } else {
+        0
+    };
+    Ok(json!({"accounts":len("accounts")?,"entries":len("entries")?,"reconciliations":len("reconciliations")? + checkpoints,"exportedAt":b["exportedAt"]}))
 }
 fn valid_id(value: &Value) -> Result<&str, String> {
     let s = value.as_str().ok_or("请求无效")?;

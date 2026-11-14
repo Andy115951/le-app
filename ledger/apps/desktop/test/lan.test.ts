@@ -5,7 +5,7 @@ import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 import { randomUUID } from "node:crypto";
 import { openNodeLedger } from "../../../packages/storage/src/node";
-import { exportBackup, nowInLedger } from "@ledger/core";
+import { execute, exportBackup, nowInLedger } from "@ledger/core";
 import { LanPeer, pairCode, decode64 } from "../../client/src/lan-protocol";
 import { lanCrypto } from "../../client/src/lan-crypto.web";
 const ctx = () => ({
@@ -77,7 +77,17 @@ test(
         ).request("inspect"),
       );
       const transferId = randomUUID();
-      const incoming = exportBackup(phoneInitial.ledger);
+      const simplePhone = execute(
+        phoneInitial.ledger,
+        {
+          type: "assets.checkpoint",
+          cashMinor: 340000,
+          investmentMinor: 0,
+          debtMinor: 0,
+        },
+        ctx(),
+      ).state;
+      const incoming = exportBackup(simplePhone);
       await peer.request("upload", { backup: incoming, transferId });
       await peer.request("upload", { backup: incoming, transferId });
       assert.equal(
@@ -88,6 +98,10 @@ test(
       const status = await command({ action: "status" });
       assert.equal(status.incoming, incoming);
       await desktop.restore(status.incoming, desktopInitial.token, ctx());
+      assert.deepEqual(
+        (await desktop.snapshot()).ledger.assetCheckpoints,
+        simplePhone.assetCheckpoints,
+      );
       await command({ action: "complete", id: transferId, success: true });
       await command({ action: "complete", id: transferId, success: true });
       assert.equal((await peer.request("status")).state, "applied");
@@ -184,7 +198,7 @@ test(
         {
           type: "account.rename",
           id: before.ledger.accounts[0].id,
-        expectedVersion: before.ledger.accounts[0].version,
+          expectedVersion: before.ledger.accounts[0].version,
           name: "Synthetic changed",
         },
         ctx(),

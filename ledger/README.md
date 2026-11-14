@@ -41,7 +41,7 @@ The entry screen offers Expense / Income / Transfer, defaults to Expense, and op
 - Tap a label to select it and tap again to clear it. Show common labels directly; use “+” for more labels or creation.
 - Confirm successful saves; expose editing and deletion in transaction details.
 
-Separate amount input from other fields and focus it on entry; support physical keyboard input on desktop. Default to the user's previous account while keeping labels optional, without generating unconfirmed content. Prevent repeated submission during saving and preserve input on failure for editing or retry. Cashew's amount-entry and default-account interactions inform this design, implemented using this project's simpler flow.
+Separate amount input from other fields and focus it on entry; support physical keyboard input on desktop. New books start with Simple recording: save an expense or income without choosing an account, with labels still optional. Account-by-account recording defaults to the previously selected account. Prevent repeated submission during saving and preserve input on failure for editing or retry. Cashew's amount-entry and default-account interactions inform this design, implemented using this project's simpler flow.
 
 Initial labels are suggestions whose wording can be refined during UI review:
 

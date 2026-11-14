@@ -3,7 +3,8 @@ import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/
 import { CfWorkerJsonSchemaValidator } from "@modelcontextprotocol/sdk/validation/cfworker";
 import { z } from "zod";
 import {
-  assets,
+  accountSummaries,
+  assetSummary,
   report,
   validTime,
   invariant,
@@ -104,20 +105,21 @@ export async function handleMcpRequest(
   };
   register(
     "ledger_assets",
-    "查询当前净资产、总资产和负债汇总，不返回账户明细。单位为人民币分。",
+    "查询净资产和估值依据。简易记账以最近盘点和后续收支估算，未盘点时净资产为空；简易记账没有当前资产和负债的分别估计。单位为人民币分。",
     {},
-    ({ ledger }) => {
-      const { accounts: _, ...summary } = assets(ledger);
-      return { currency: "CNY", minorUnitsPerYuan: 100, ...summary };
-    },
+    ({ ledger }) => ({
+      currency: "CNY",
+      minorUnitsPerYuan: 100,
+      ...assetSummary(ledger),
+    }),
   );
   register(
     "ledger_accounts",
-    "分页查询账户和余额。归档账户可选择包含；汇总资产始终包含归档余额。",
+    "分页查询账户和余额。可选择包含归档账户；简易记账保留历史账户，当前余额为空。",
     { ...page, includeArchived: z.boolean().default(false) },
     ({ ledger }, args) =>
       paginate(
-        assets(ledger).accounts.filter(
+        accountSummaries(ledger).filter(
           (a) => args.includeArchived || !a.archived,
         ),
         args.offset,

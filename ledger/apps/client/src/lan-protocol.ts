@@ -81,7 +81,9 @@ export function backupSummary(json: string): LanSummary {
   return {
     accounts: b.ledger.accounts.length,
     entries: b.ledger.entries.length,
-    reconciliations: b.ledger.reconciliations.length,
+    reconciliations:
+      b.ledger.reconciliations.length +
+      (b.ledger.assetCheckpoints?.length ?? 0),
     exportedAt: b.exportedAt,
   };
 }

@@ -5,6 +5,7 @@ import {
   invariant,
   LedgerError,
   parseBackup,
+  recordingMode,
   validateLedger,
   type Command,
   type Context,
@@ -162,7 +163,15 @@ export class LedgerRepository {
         const epoch = current.token.split(":")[0];
         let backupId: string | undefined;
         if (!options.dryRun && !result.replayed) {
-          if (command.type === "account.delete") {
+          if (
+            command.type === "account.delete" ||
+            command.type === "ledger.useAccounts" ||
+            (current.ledger.formatVersion === 1 &&
+              result.state.formatVersion === 2 &&
+              current.ledger.accounts.length > 0) ||
+            (command.type === "assets.checkpoint" &&
+              recordingMode(current.ledger) === "accounts")
+          ) {
             backupId = this.newId();
             await tx.run(
               "INSERT INTO ledger_backups(id,created_at,payload) VALUES(?,?,?)",
