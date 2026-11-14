@@ -54,6 +54,7 @@ await mkdir(join(stage, 'app', 'src'), { recursive: true });
 await cp(join(extracted, runtimeName, 'node.exe'), join(stage, 'runtime', 'node.exe'));
 await cp(join(extracted, runtimeName, 'LICENSE'), join(stage, 'runtime', 'LICENSE'));
 await cp(join(root, 'dist'), join(stage, 'app', 'dist'), { recursive: true });
+await cp(join(stage, 'app', 'dist', 'favicon.ico'), join(stage, 'Diary-Inbox.ico'));
 
 const rewriteImports = context => source => ts.visitNode(source, function visit(node) {
   if (ts.isImportDeclaration(node) && ts.isStringLiteral(node.moduleSpecifier) && node.moduleSpecifier.text.startsWith('.') && node.moduleSpecifier.text.endsWith('.ts')) {
@@ -61,7 +62,10 @@ const rewriteImports = context => source => ts.visitNode(source, function visit(
   }
   return ts.visitEachChild(node, visit, context);
 });
-for (const file of ['desktop/main.ts', 'desktop/browser.ts', 'desktop/server.ts', 'desktop/storage.ts', 'src/core.ts']) {
+for (const file of [
+  'desktop/main.ts', 'desktop/browser.ts', 'desktop/server.ts', 'desktop/storage.ts',
+  'src/core.ts', 'src/sqlite-vault.ts', 'src/photo-storage.ts', 'src/diary-backup.ts', 'src/markdown-import.ts', 'src/markdown-format.ts'
+]) {
   const result = ts.transpileModule(await readFile(join(root, file), 'utf8'), {
     fileName: file, reportDiagnostics: true,
     compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext },
@@ -78,6 +82,9 @@ for (const pkg of ['ciphers', 'hashes']) {
     filter: async path => (await stat(path)).isDirectory() || /(?:\.js|package\.json|LICENSE)$/.test(path)
   });
 }
+await mkdir(join(stage, 'app', 'node_modules', 'base64-js'), { recursive: true });
+for (const file of ['index.js', 'package.json', 'LICENSE']) await cp(join(root, 'node_modules', 'base64-js', file),
+  join(stage, 'app', 'node_modules', 'base64-js', file));
 for (const doc of ['WINDOWS.md', 'WINDOWS.zh-CN.md']) await cp(join(root, 'desktop', doc), join(stage, doc));
 function launcher(lan) {
   return [
@@ -106,6 +113,11 @@ try {
   if (!page.ok || !html.includes('<html')) throw new Error('Packaged interface did not load.');
   const asset = html.match(/<script[^>]+src="([^"]+)"/);
   if (!asset || !(await fetch(new URL(asset[1], origin))).ok) throw new Error('Packaged browser assets did not load.');
+  const favicon = await fetch(`${origin}/favicon.ico`);
+  if (!favicon.ok || !html.includes('href="/favicon.ico"') ||
+      !Buffer.from(await favicon.arrayBuffer()).equals(await readFile(join(stage, 'Diary-Inbox.ico')))) {
+    throw new Error('Packaged diary icon did not load.');
+  }
   if ((await fetch(`${origin}/api/store`)).status !== 401) throw new Error('Anonymous local API access was not denied.');
   const { session } = await (await fetch(`${origin}/api/session`)).json();
   const random = n => new Uint8Array(randomBytes(n));

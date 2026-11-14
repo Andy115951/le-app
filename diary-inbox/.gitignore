@@ -1,6 +1,8 @@
 node_modules/
 .expo/
-android/
+/android/
+/modules/*/android/.gradle/
+/modules/*/android/build/
 ios/
 dist/
 local-data/

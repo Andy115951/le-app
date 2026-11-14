@@ -9,8 +9,8 @@ import { openBrowser } from './browser.ts';
 const dir = process.env.DIARY_DATA_DIR ?? join(process.env.LOCALAPPDATA ?? join(homedir(), '.local', 'share'), 'diary-inbox');
 await mkdir(dir, { recursive: true, mode: 0o700 });
 const store = new DesktopStore(join(dir, 'diary.sqlite'));
-const server = createDiaryServer(store, fileURLToPath(new URL('../dist', import.meta.url)));
 const lan = process.argv.includes('--lan');
+const server = createDiaryServer(store, fileURLToPath(new URL('../dist', import.meta.url)), { lan });
 server.on('error', (error: NodeJS.ErrnoException) => {
   console.error(error.code === 'EADDRINUSE' ? 'Port 47831 is already in use. Close the other Diary Inbox window and try again.' : `Could not start Diary Inbox: ${error.message}`);
   store.close();
