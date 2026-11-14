@@ -1,29 +1,12 @@
 import { useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { buildDashboardBuckets } from "./statistics";
+import { Timeline } from "./Timeline";
+import type { ActivityEntry } from "./activity";
 import { Icon, type IconName } from "./Icon";
 
 type Locale = "zh" | "en";
 type Theme = "light" | "dark";
-
-type ActivityEntry = {
-  id: number;
-  app_name: string;
-  window_title: string;
-  bundle_id: string | null;
-  activity_type: string | null;
-  entity_name: string | null;
-  detail: string | null;
-  workspace: string | null;
-  file_name: string | null;
-  domain: string | null;
-  project: string | null;
-  tag: string | null;
-  source: string;
-  started_at: string;
-  ended_at: string | null;
-  duration_seconds: number;
-};
 
 type ActiveWindow = {
   app_name: string;
@@ -160,7 +143,6 @@ const I18N: Record<Locale, Dict> = {
     metrics: "今日数据",
     emptyHint: "记录会在你使用电脑时自动出现。",
     rulesEmptyHint: "添加第一条规则，让时间记录自动归类。",
-    timelineHint: "显示最近 1,000 条记录",
     noSearchResults: "没有找到匹配的活动",
     searchEmptyHint: "换个关键词，再找找看。",
     loadingActivity: "正在读取本地记录…",
@@ -315,7 +297,6 @@ const I18N: Record<Locale, Dict> = {
     metrics: "Today in numbers",
     emptyHint: "Your activity will appear here as you use your computer.",
     rulesEmptyHint: "Add your first rule to start organizing your time automatically.",
-    timelineHint: "Showing the latest 1,000 entries",
     noSearchResults: "No matching activities",
     searchEmptyHint: "Try a different keyword.",
     loadingActivity: "Loading local activity…",
@@ -769,7 +750,6 @@ export default function App() {
   const [detailMode, setDetailMode] = useState(() => localStorage.getItem(DETAIL_MODE_KEY) === "true");
   const [hideEmptyBuckets, setHideEmptyBuckets] = useState(() => localStorage.getItem(HIDE_EMPTY_BUCKETS_KEY) !== "false");
   const [status, setStatus] = useState<RuntimeStatus | null>(null);
-  const [entries, setEntries] = useState<ActivityEntry[]>([]);
   const [statistics, setStatistics] = useState<{ rows: ActivityEntry[]; asOf: number }>({ rows: [], asOf: 0 });
   const [rules, setRules] = useState<RuleRow[]>([]);
   const [ruleSuggestions, setRuleSuggestions] = useState<RuleSuggestions>({ app_names: [] });
@@ -781,9 +761,6 @@ export default function App() {
   const [warning, setWarning] = useState<string | null>(null);
   const [ruleForm, setRuleForm] = useState<RuleForm>(DEFAULT_RULE_FORM);
   const [rangeHours, setRangeHours] = useState<number>(24);
-  const [timelineQuery, setTimelineQuery] = useState("");
-  const [pageSize, setPageSize] = useState<number>(20);
-  const [page, setPage] = useState<number>(1);
   const [viewMode, setViewMode] = useState<ViewMode>("dashboard");
   const [chartGroup, setChartGroup] = useState<ChartGroup>("project");
   const [hoverTip, setHoverTip] = useState<HoverTip | null>(null);
@@ -822,11 +799,6 @@ export default function App() {
       document.removeEventListener("keydown", closeOnEscape);
     };
   }, []);
-
-  async function refreshEntries() {
-    const rows = await invoke<ActivityEntry[]>("list_entries", { limit: 1000 });
-    setEntries(rows);
-  }
 
   async function refreshStatistics() {
     const request = ++statisticsRequest.current;
@@ -879,7 +851,6 @@ export default function App() {
   async function refreshActivityData() {
     await Promise.all([
       refreshStatistics(),
-      refreshEntries(),
       refreshDailySummaries(),
       ...(selectedDayKey ? [refreshSelectedDay(selectedDayKey)] : [])
     ]);
@@ -888,7 +859,6 @@ export default function App() {
   async function refreshVisibleData() {
     await Promise.all([
       refreshStatus(),
-      ...(viewMode === "timeline" ? [refreshEntries()] : []),
       ...(["overview", "dashboard", "charts"].includes(viewMode) ? [refreshStatistics()] : []),
       ...(viewMode === "daily" ? [
         refreshDailySummaries(),
@@ -1303,31 +1273,6 @@ export default function App() {
     });
   }, [statistics, chartGroup, locale]);
 
-  const timelineRows = useMemo(() => {
-    const q = timelineQuery.trim().toLowerCase();
-    if (!q) return entries;
-    return entries.filter((row) => {
-      const hay = [
-        row.app_name,
-        row.activity_type || "",
-        row.entity_name || "",
-        row.detail || "",
-        row.workspace || "",
-        row.file_name || "",
-        row.domain || "",
-        row.window_title,
-        row.project || "",
-        row.tag || "",
-        row.source || ""
-      ]
-        .join(" ")
-        .toLowerCase();
-      return hay.includes(q);
-    });
-  }, [entries, timelineQuery]);
-
-  const totalPages = Math.max(1, Math.ceil(timelineRows.length / pageSize));
-
   const visibleDashboardBuckets = useMemo(() => {
     if (!hideEmptyBuckets) return dashboard.buckets;
     const filtered = dashboard.buckets.filter((bucket) => bucket.sec > 0);
@@ -1342,17 +1287,6 @@ export default function App() {
       : appNames;
     return matches.slice(0, 8);
   }, [ruleForm.app_pattern, ruleSuggestions.app_names]);
-
-  useEffect(() => {
-    if (page > totalPages) {
-      setPage(totalPages);
-    }
-  }, [page, totalPages]);
-
-  const pageRows = useMemo(() => {
-    const start = (page - 1) * pageSize;
-    return timelineRows.slice(start, start + pageSize);
-  }, [timelineRows, page, pageSize]);
 
   const active = status?.last_active ?? null;
 
@@ -2116,121 +2050,11 @@ export default function App() {
       </section>
       ) : null}
 
-      {viewMode === "timeline" ? (
-      <section className="panel">
-        <div className="panel-head">
-          <h2>{t("timeline")}</h2>
-          <div className="search-field"><Icon name="search" /><input
-            aria-label={t("listSearch")}
-            className="search-input"
-            value={timelineQuery}
-            onChange={(e) => {
-              setTimelineQuery(e.target.value);
-              setPage(1);
-            }}
-            placeholder={t("listSearch")}
-          /></div>
-        </div>
-
-        {loading ? (
-          <p className="muted">Loading...</p>
-        ) : (
-          <>
-            <div className="table-scroll timeline-table"><table>
-              <thead>
-                <tr>
-                  <th>{t("activityType")}</th>
-                  <th>{t("context")}</th>
-                  <th>{t("app")}</th>
-                  <th>{t("project")}</th>
-                  {detailMode ? <th>{t("tag")}</th> : null}
-                  {detailMode ? <th>{t("source")}</th> : null}
-                  <th>{t("start")}</th>
-                  {detailMode ? <th>{t("end")}</th> : null}
-                  <th>{t("duration")}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {pageRows.map((row) => {
-                  const contextPrimary = buildContextPrimary(row);
-                  const contextMeta = buildContextMeta(row, t);
-                  return (
-                    <tr key={row.id}>
-                      <td>
-                        <span className="activity-pill">
-                          {localizedActivityType(row.activity_type, t)}
-                        </span>
-                      </td>
-                      <td className="context-cell">
-                        <div className="context-primary">
-                          {contextPrimary || t("noContext")}
-                        </div>
-                        {detailMode && contextMeta.length ? (
-                          <div className="context-meta">
-                            {contextMeta.map((item) => (
-                              <span key={item}>{item}</span>
-                            ))}
-                          </div>
-                        ) : null}
-                      </td>
-                      <td>
-                        <div className="app-meta">
-                          <strong>{row.app_name}</strong>
-                          {detailMode && row.bundle_id ? <small>{row.bundle_id}</small> : null}
-                        </div>
-                      </td>
-                      <td>{row.project || "-"}</td>
-                      {detailMode ? <td>{row.tag || "-"}</td> : null}
-                      {detailMode ? <td>{row.source || t("defaultSource")}</td> : null}
-                      <td className="time-cell">{asDateText(row.started_at)}</td>
-                      {detailMode ? <td className="time-cell">{row.ended_at ? asDateText(row.ended_at) : t("running")}</td> : null}
-                      <td>{formatDuration(row.duration_seconds)}</td>
-                    </tr>
-                  );
-                })}
-                {!pageRows.length ? (
-                  <tr>
-                    <td colSpan={detailMode ? 9 : 6}>
-                      <div className="empty-state"><Icon name="list" /><strong>{t(timelineQuery ? "noSearchResults" : "noData")}</strong><p>{t(timelineQuery ? "searchEmptyHint" : "emptyHint")}</p></div>
-                    </td>
-                  </tr>
-                ) : null}
-              </tbody>
-            </table></div>
-
-            <div className="pagination">
-              <div className="page-meta">
-                <span>{t("total")} {timelineRows.length} {t("records")}</span><small>{t("timelineHint")}</small>
-              </div>
-              <div className="page-controls">
-                <label>
-                  <span>{t("pageSize")}</span>
-                  <select
-                    value={pageSize}
-                    onChange={(e) => {
-                      setPageSize(Number(e.target.value));
-                      setPage(1);
-                    }}
-                  >
-                    <option value={10}>10</option>
-                    <option value={20}>20</option>
-                    <option value={50}>50</option>
-                    <option value={100}>100</option>
-                  </select>
-                </label>
-                <button className="btn" disabled={page <= 1} onClick={() => setPage((p) => Math.max(1, p - 1))}>
-                  {t("prev")}
-                </button>
-                <span>{t("page")} {page} / {totalPages}</span>
-                <button className="btn" disabled={page >= totalPages} onClick={() => setPage((p) => Math.min(totalPages, p + 1))}>
-                  {t("next")}
-                </button>
-              </div>
-            </div>
-          </>
-        )}
-      </section>
-      ) : null}
+      <div hidden={viewMode !== "timeline"}>
+        <Timeline active={viewMode === "timeline"} today={localDayKey(new Date())} locale={locale}
+          detailed={detailMode} t={t} contextPrimary={buildContextPrimary} contextMeta={buildContextMeta}
+          activityType={localizedActivityType} formatDate={asDateText} formatDuration={formatDuration} />
+      </div>
 
       {hoverTip ? (
         <div className="hover-tip" style={{ left: hoverTip.x, top: hoverTip.y }}>

@@ -30,6 +30,7 @@ use tauri::{Manager, RunEvent, State, WindowEvent};
 #[cfg(test)]
 mod tests;
 mod storage;
+mod timeline;
 
 #[derive(Clone, Serialize)]
 struct ActivityEntry {
@@ -49,6 +50,7 @@ struct ActivityEntry {
   started_at: String,
   ended_at: Option<String>,
   duration_seconds: i64,
+  note: Option<String>,
 }
 
 #[derive(Clone, Serialize, Default)]
@@ -373,6 +375,7 @@ fn initialize_database(conn: &mut Connection) -> Result<(), String> {
     )
     .map_err(|e| format!("backfill last_seen_at failed: {e}"))?;
 
+  timeline::migrate(conn)?;
   backfill_structured_context_once(conn)?;
   run_retention_maintenance(conn)?;
 
@@ -432,67 +435,23 @@ fn load_entries_overlapping_range(
   range_end_sec: i64,
   max_gap_seconds: i64,
 ) -> Result<Vec<ActivityEntry>, String> {
-  let effective_tail = "case
-      when ended_at is null then min(?3, max(0, strftime('%s','now') - strftime('%s', coalesce(last_seen_at, started_at))))
-      else 0
-    end";
   let sql = format!(
-    "select
-       id,
-       app_name,
-       window_title,
-       bundle_id,
-       activity_type,
-       entity_name,
-       detail,
-       workspace,
-       file_name,
-       domain,
-       project,
-       tag,
-       source,
-       started_at,
-       ended_at,
-       duration_seconds + {effective_tail} as effective_duration
-     from activity_entries
-     where cast(strftime('%s', started_at) as integer) < ?2
-       and duration_seconds + {effective_tail} > 0
-       and (cast(strftime('%s', started_at) as integer) + duration_seconds + {effective_tail}) > ?1
-     order by started_at desc"
+    "with dated as (
+       select *, {} as live_tail, cast(strftime('%s', started_at) as integer) as start_sec
+       from activity_effective
+     )
+     select {} from dated
+     where start_sec < :end and duration_seconds + live_tail > 0
+       and start_sec + duration_seconds + live_tail > :start
+     order by start_sec desc, id desc",
+    timeline::LIVE_TAIL, timeline::PROJECTION,
   );
-
-  let mut stmt = conn
-    .prepare(&sql)
-    .map_err(|e| format!("prepare overlapping entries failed: {e}"))?;
-
-  let rows = stmt
-    .query_map(params![range_start_sec, range_end_sec, max_gap_seconds], |row| {
-      Ok(ActivityEntry {
-        id: row.get(0)?,
-        app_name: row.get(1)?,
-        window_title: row.get(2)?,
-        bundle_id: row.get(3)?,
-        activity_type: row.get(4)?,
-        entity_name: row.get(5)?,
-        detail: row.get(6)?,
-        workspace: row.get(7)?,
-        file_name: row.get(8)?,
-        domain: row.get(9)?,
-        project: row.get(10)?,
-        tag: row.get(11)?,
-        source: row.get(12)?,
-        started_at: row.get(13)?,
-        ended_at: row.get(14)?,
-        duration_seconds: row.get(15)?,
-      })
-    })
-    .map_err(|e| format!("query overlapping entries failed: {e}"))?;
-
-  let mut out = Vec::new();
-  for row in rows {
-    out.push(row.map_err(|e| format!("decode overlapping entry failed: {e}"))?);
-  }
-  Ok(out)
+  let mut stmt = conn.prepare(&sql).map_err(|e| format!("prepare overlapping entries failed: {e}"))?;
+  let rows = stmt.query_map(
+    rusqlite::named_params! { ":start": range_start_sec, ":end": range_end_sec, ":gap": max_gap_seconds },
+    timeline::decode,
+  ).map_err(|e| format!("query overlapping entries failed: {e}"))?;
+  rows.collect::<rusqlite::Result<Vec<_>>>().map_err(|e| format!("decode overlapping entries failed: {e}"))
 }
 
 fn normalize_frontmost_app(app_name: &str, bundle_id: Option<&str>) -> String {
@@ -1067,7 +1026,7 @@ fn run_retention_maintenance_at(conn: &mut Connection, now: DateTime<Utc>) -> Re
            min(started_at) as first_started_at,
            max(coalesce(ended_at, last_seen_at, started_at)) as last_ended_at,
            ?2 as archived_at
-         from activity_entries
+         from activity_effective
          where ended_at is not null and started_at < ?1
          group by
            substr(started_at, 1, 10),
@@ -1437,7 +1396,10 @@ fn classify_with_rules(
 }
 
 fn list_rules_internal() -> Result<Vec<RuleRow>, String> {
-  let conn = open_db()?;
+  list_rules_from(&open_db()?)
+}
+
+fn list_rules_from(conn: &Connection) -> Result<Vec<RuleRow>, String> {
   let mut stmt = conn
     .prepare(
       "select id, name, app_pattern, title_pattern, project, tag, enabled, priority, created_at
@@ -1476,7 +1438,7 @@ fn classify(app_name: &str, window_title: &str) -> Result<(Option<String>, Optio
 }
 
 fn reapply_rules_internal(conn: &Connection) -> Result<(), String> {
-  let rules = list_rules_internal()?;
+  let rules = list_rules_from(conn)?;
   let mut stmt = conn
     .prepare("select id, app_name, window_title from activity_entries")
     .map_err(|e| format!("prepare reapply rules failed: {e}"))?;
@@ -1750,75 +1712,6 @@ fn spawn_background_collector(state: SharedState) {
 #[tauri::command]
 fn capture_active_window(state: State<'_, SharedState>) -> Result<CaptureResult, String> {
   capture_once(&state)
-}
-
-#[tauri::command]
-fn list_entries(limit: Option<i64>, state: State<'_, SharedState>) -> Result<Vec<ActivityEntry>, String> {
-  init_db_internal()?;
-  let conn = open_db()?;
-  let max = limit.unwrap_or(120).clamp(1, 1000);
-  let interval_ms = {
-    let st = state.lock().map_err(|_| "runtime state poisoned".to_string())?;
-    st.interval_ms
-  };
-  let max_gap_seconds = tracking_gap_seconds(interval_ms);
-  let mut stmt = conn
-    .prepare(
-      "select
-         id,
-         app_name,
-         window_title,
-         bundle_id,
-         activity_type,
-         entity_name,
-         detail,
-         workspace,
-         file_name,
-         domain,
-         project,
-         tag,
-         source,
-         started_at,
-         ended_at,
-         duration_seconds +
-         case
-           when ended_at is null then min(?2, max(0, strftime('%s','now') - strftime('%s', coalesce(last_seen_at, started_at))))
-           else 0
-         end as effective_duration
-       from activity_entries
-       order by id desc
-       limit ?1",
-    )
-    .map_err(|e| format!("prepare list failed: {e}"))?;
-
-  let rows = stmt
-    .query_map(params![max, max_gap_seconds], |row| {
-      Ok(ActivityEntry {
-        id: row.get(0)?,
-        app_name: row.get(1)?,
-        window_title: row.get(2)?,
-        bundle_id: row.get(3)?,
-        activity_type: row.get(4)?,
-        entity_name: row.get(5)?,
-        detail: row.get(6)?,
-        workspace: row.get(7)?,
-        file_name: row.get(8)?,
-        domain: row.get(9)?,
-        project: row.get(10)?,
-        tag: row.get(11)?,
-        source: row.get(12)?,
-        started_at: row.get(13)?,
-        ended_at: row.get(14)?,
-        duration_seconds: row.get(15)?,
-      })
-    })
-    .map_err(|e| format!("query list failed: {e}"))?;
-
-  let mut out = Vec::new();
-  for row in rows {
-    out.push(row.map_err(|e| format!("decode row failed: {e}"))?);
-  }
-  Ok(out)
 }
 
 #[tauri::command]
@@ -2154,7 +2047,9 @@ fn main() {
     .invoke_handler(tauri::generate_handler![
       init_db,
       capture_active_window,
-      list_entries,
+      timeline::timeline_page,
+      timeline::edit_timeline,
+      timeline::undo_timeline,
       list_entries_for_range,
       list_entries_for_day,
       list_daily_summaries,

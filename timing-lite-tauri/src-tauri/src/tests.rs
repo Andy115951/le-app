@@ -1,12 +1,12 @@
 use super::*;
 
-fn database() -> Connection {
+pub(super) fn database() -> Connection {
   let mut conn = Connection::open_in_memory().unwrap();
   initialize_database(&mut conn).unwrap();
   conn
 }
 
-fn insert_entry(conn: &Connection, start: i64, duration: i64, open: bool) -> i64 {
+pub(super) fn insert_entry(conn: &Connection, start: i64, duration: i64, open: bool) -> i64 {
   let started = DateTime::from_timestamp(start, 0).unwrap().to_rfc3339();
   let last_seen = DateTime::from_timestamp(start + duration, 0).unwrap().to_rfc3339();
   conn.execute(

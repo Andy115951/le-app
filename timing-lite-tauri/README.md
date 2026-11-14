@@ -50,6 +50,6 @@ The app bundle is written to `src-tauri/target/release/bundle/macos/`. See the [
 
 ## Current limitations
 
-The activity list displays the latest 1,000 detail records; search and pagination operate on those records. Statistics process all data within the selected range. Retention is subject to archiving policies and storage budgets.
+The activity list searches and pages through retained details for a selected date. Finished records support batch project/tag corrections and notes, with one-step undo of the latest edit while the app is open. Automatic rules preserve manual overrides. Older history may only exist as archived totals; notes are kept with details, not archives.
 
 Windows and Linux activity capture are not currently supported by this implementation. Build outputs are not guaranteed to be signed or notarized for macOS distribution.
