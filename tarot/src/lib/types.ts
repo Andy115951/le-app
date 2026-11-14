@@ -25,6 +25,7 @@ export type DrawnCard = {
 export type SpreadResult = {
   spread: SpreadType;
   cards: DrawnCard[];
+  source?: "physical";
 };
 
 export type ManualDrawState = {

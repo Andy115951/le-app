@@ -26,6 +26,8 @@ import {
 import { useQuota } from "@/hooks/use-quota";
 import { QuotaHint } from "@/components/quota/quota-hint";
 import { GuestLoginCta } from "@/components/quota/guest-login-cta";
+import { PhysicalCardEntry } from "@/components/reading/physical-card-entry";
+import { parsePhysicalCards } from "@/lib/physical-cards";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
@@ -119,6 +121,7 @@ function DraftReadingForm({ initialSceneId }: { initialSceneId?: string }) {
     speed,
     silentReveal,
     advancedOpen,
+    physicalCards,
   } = fields;
   const scene = ALL.find((s) => s.id === sceneId) ?? CUSTOM_SCENE;
   const [pendingDraft, setPendingDraft] = useState(initial.pending);
@@ -137,6 +140,8 @@ function DraftReadingForm({ initialSceneId }: { initialSceneId?: string }) {
 
   function updateFields(patch: Partial<ReadingDraftFields>) {
     const next = { ...fields, ...patch };
+    if (next.spread !== spread && physicalCards && !("physicalCards" in patch))
+      next.physicalCards = [];
     setFields(next);
     setPendingDraft(null);
     const saved = writeReadingDraft(next);
@@ -165,13 +170,19 @@ function DraftReadingForm({ initialSceneId }: { initialSceneId?: string }) {
   }
 
   const readingsExhausted = isQuotaExhausted(quotaState, "readings");
+  const physical = physicalCards !== undefined;
+  const validPhysicalCards = physical ? parsePhysicalCards(physicalCards, spread) : null;
+  const submitDisabled =
+    loading || quotaUnavailable || readingsExhausted || (physical && !validPhysicalCards);
   const submitLabel = loading
-    ? "起卦中…"
+    ? physical ? "保存中…" : "起卦中…"
     : quotaState.error
       ? "额度暂不可用"
       : readingsExhausted
         ? "今日额度已用尽"
-        : `开始${spreadLabel(spread)}占卜`;
+        : physical
+          ? "确认牌面并保存"
+          : `开始${spreadLabel(spread)}占卜`;
 
   async function onSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -183,6 +194,10 @@ function DraftReadingForm({ initialSceneId }: { initialSceneId?: string }) {
     const q = question.trim();
     if (q.length < 4) {
       setError("请写下至少 4 个字，再把问题交给烛火。");
+      return;
+    }
+    if (physical && !validPhysicalCards) {
+      setError("请先为每个牌位选好牌面和正逆位。");
       return;
     }
     if (readingsExhausted) {
@@ -205,6 +220,10 @@ function DraftReadingForm({ initialSceneId }: { initialSceneId?: string }) {
         detailLevel: detail,
         ritualSpeed: speed,
         silentReveal,
+        ...(validPhysicalCards && {
+          drawSource: "physical",
+          physicalCards: validPhysicalCards,
+        }),
       });
       if (createRequest.current?.body !== body)
         createRequest.current = { body, key: crypto.randomUUID() };
@@ -273,7 +292,10 @@ function DraftReadingForm({ initialSceneId }: { initialSceneId?: string }) {
                 size="sm"
                 variant="secondary"
                 onClick={() => {
-                  if (updateFields(pendingDraft.fields))
+                  if (updateFields({
+                    ...pendingDraft.fields,
+                    physicalCards: pendingDraft.fields.physicalCards,
+                  }))
                     setDraftStatus("restored");
                 }}
               >
@@ -340,6 +362,34 @@ function DraftReadingForm({ initialSceneId }: { initialSceneId?: string }) {
           />
         </div>
 
+        <fieldset className="space-y-2">
+          <legend className="text-sm font-medium">抽牌方式</legend>
+          <div className="flex flex-wrap gap-2">
+            <Button
+              type="button"
+              variant={physical ? "outline" : "default"}
+              aria-pressed={!physical}
+              className="h-11"
+              onClick={() => {
+                if (physical) updateFields({ physicalCards: undefined });
+              }}
+            >
+              在网页抽牌
+            </Button>
+            <Button
+              type="button"
+              variant={physical ? "default" : "outline"}
+              aria-pressed={physical}
+              className="h-11"
+              onClick={() => {
+                if (!physical) updateFields({ physicalCards: [] });
+              }}
+            >
+              我已抽好实体牌
+            </Button>
+          </div>
+        </fieldset>
+
         <div className="rounded-xl border border-border/60 bg-card/40">
           <button
             type="button"
@@ -347,7 +397,9 @@ function DraftReadingForm({ initialSceneId }: { initialSceneId?: string }) {
             aria-expanded={advancedOpen}
             onClick={() => updateFields({ advancedOpen: !advancedOpen })}
           >
-            <span className="font-medium">牌阵与仪式（可选）</span>
+            <span className="font-medium">
+              {physical ? "牌阵与解读" : "牌阵与仪式（可选）"}
+            </span>
             <span className="text-xs text-muted-foreground">
               {advancedOpen ? "收起" : "展开"} · {spreadLabel(spread)}
             </span>
@@ -430,7 +482,7 @@ function DraftReadingForm({ initialSceneId }: { initialSceneId?: string }) {
                     ))}
                   </div>
                 </div>
-                <div className="space-y-2">
+                <div className="space-y-2" hidden={physical}>
                   <Label>仪式速度</Label>
                   <div className="flex gap-2">
                     {(
@@ -483,6 +535,20 @@ function DraftReadingForm({ initialSceneId }: { initialSceneId?: string }) {
           ) : null}
         </div>
 
+        {physical && (
+          <>
+            <PhysicalCardEntry
+              key={spread}
+              spread={spread}
+              cards={physicalCards}
+              onChange={(cards) => updateFields({ physicalCards: cards })}
+            />
+            <p className="text-sm text-muted-foreground">
+              确认后会保存到历史，使用 1 次新占卜额度。请先核对各牌位和正逆位。
+            </p>
+          </>
+        )}
+
         {error && (
           <div className="space-y-2" role="alert">
             <p className="text-sm text-destructive">{error}</p>
@@ -507,7 +573,7 @@ function DraftReadingForm({ initialSceneId }: { initialSceneId?: string }) {
           <Button
             type="submit"
             size="lg"
-            disabled={loading || quotaUnavailable || readingsExhausted}
+            disabled={submitDisabled}
             className="w-full sm:w-auto"
           >
             {submitLabel}
@@ -519,7 +585,7 @@ function DraftReadingForm({ initialSceneId }: { initialSceneId?: string }) {
             <Button
               type="submit"
               size="lg"
-              disabled={loading || quotaUnavailable || readingsExhausted}
+              disabled={submitDisabled}
               className="mx-auto flex w-full max-w-3xl"
             >
               {submitLabel}

@@ -33,6 +33,7 @@
 5. **必须执行的安全边界：**[Tarot 私有表权限](../../supabase/migrations/202610260001_private_tarot_tables.sql)。
 6. [手动抽牌进度与原子操作](../../supabase/migrations/202610270001_manual_draw.sql)。
 7. [手动抽牌业务冲突避免重复重试](../../supabase/migrations/202610270002_manual_draw_conflicts.sql)。
+8. [实体牌录入](../../supabase/migrations/202611080001_physical_card_entry.sql)。
 
 这些文件提供表结构，不包含账号、占卜记录或对话导出。已有数据库应核对已应用的迁移，再执行后续文件。
 
@@ -69,6 +70,10 @@ node scripts/check-manual-draw-local.mjs --run-local
 ```
 
 预览服务内的虚构账号 `manual_preview` / `manual_preview_123` 仅用于本机 UI 检查，关闭服务进程后所有数据消失。不要在真实环境使用这些凭据。
+
+## 实体牌录入
+
+部署实体牌录入界面前先应用迁移 8。它添加仅供服务端调用的创建函数，沿用网页抽牌的原子额度扣减。服务端先校验牌阵、张数、唯一的牌库 ID 和正逆位，再创建已揭晓的记录。用相同的幂等键和牌面重试会返回原记录。沿用该键但改变抽牌方式或牌面会返回冲突。
 
 ## 模型与 OAuth
 

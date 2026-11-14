@@ -32,7 +32,12 @@ export async function listHistoryPage(
       sceneLabel:
         [...SCENES, CUSTOM_SCENE].find((s) => s.id === r.scene)?.label ??
         String(r.scene),
-      spreadLabel: spreadLabel(r.spread_type as SpreadType),
+      spreadLabel: [
+        spreadLabel(r.spread_type as SpreadType),
+        (r.spread_result as SpreadResult | null)?.source === "physical"
+          ? "实体牌"
+          : null,
+      ].filter(Boolean).join(" · "),
       cardNames:
         (r.spread_result as SpreadResult | null)?.cards
           ?.map((c) => getCard(c.cardId)?.nameZh ?? c.cardId)

@@ -17,6 +17,7 @@ for (const file of [
   "202610260001_private_tarot_tables.sql",
   "202610270001_manual_draw.sql",
   "202610270002_manual_draw_conflicts.sql",
+  "202611080001_physical_card_entry.sql",
 ]) {
   const sql = await readFile(
     new URL(`../../supabase/migrations/${file}`, import.meta.url),
@@ -72,9 +73,9 @@ const server = http.createServer(async (req, res) => {
         return json(500, { message: "synthetic failure" });
       }
       let result;
-      if (resource === "tarot_create_manual_reading")
+      if (resource === "tarot_create_manual_reading" || resource === "tarot_create_physical_reading")
         result = await db.query(
-          "select * from public.tarot_create_manual_reading($1::jsonb)",
+          `select * from public.${quote(resource)}($1::jsonb)`,
           [JSON.stringify(body.p_input)],
         );
       else if (resource === "tarot_apply_draw")

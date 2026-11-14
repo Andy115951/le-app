@@ -6,6 +6,7 @@ import type {
 } from "@/data/scenes";
 import { createDrawCandidates, positionsFor } from "@/lib/draw";
 import { publicDrawState, type DrawAction } from "@/lib/manual-draw";
+import type { PhysicalCardInput } from "@/lib/physical-cards";
 import { randomUUID } from "crypto";
 import { nanoid } from "nanoid";
 import { getSupabaseAdmin } from "@/lib/supabase-admin";
@@ -67,10 +68,11 @@ export async function createReading(input: {
   detailLevel: DetailLevel;
   ritualSpeed: RitualSpeed;
   silentReveal?: boolean;
+  physicalCards?: PhysicalCardInput[];
 }) {
   const supabase = getSupabaseAdmin();
   const { data, error } = await supabase
-    .rpc("tarot_create_manual_reading", {
+    .rpc(input.physicalCards ? "tarot_create_physical_reading" : "tarot_create_manual_reading", {
       p_input: {
         id: input.requestId ?? randomUUID(),
         user_id: input.userId,
@@ -82,6 +84,7 @@ export async function createReading(input: {
         ritual_speed: input.ritualSpeed,
         silent_reveal: Boolean(input.silentReveal),
         positions: positionsFor(input.spreadType),
+        ...(input.physicalCards && { physical_cards: input.physicalCards }),
       },
     })
     .single<Record<string, unknown>>();

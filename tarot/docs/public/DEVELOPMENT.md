@@ -33,6 +33,7 @@ Review and apply these migrations in filename order to your own empty Supabase p
 5. **Required security boundary:** [Private Tarot tables](../../supabase/migrations/202610260001_private_tarot_tables.sql).
 6. [Manual draw progress and atomic operations](../../supabase/migrations/202610270001_manual_draw.sql).
 7. [Non-retryable manual draw conflicts](../../supabase/migrations/202610270002_manual_draw_conflicts.sql).
+8. [Physical card entry](../../supabase/migrations/202611080001_physical_card_entry.sql).
 
 These files define the schema; they do not contain account, reading, or conversation exports. For an existing database, check which migrations have already been applied before adding the remaining ones.
 
@@ -69,6 +70,10 @@ node scripts/check-manual-draw-local.mjs --run-local
 ```
 
 The fixture has a synthetic account `manual_preview` / `manual_preview_123` for local UI checks only. Closing the fixture process discards all its data. Do not reuse these credentials in any real deployment.
+
+## Physical card entry
+
+Apply migration 8 before deploying the physical card entry UI. It adds a server-only creation function and uses the same atomic quota reservation as digital draws. The server validates the supported spread, card count, unique deck IDs, and orientations before creating a revealed reading. A retry with the same idempotency key and cards returns the original reading. Changing the mode or cards under that key returns a conflict.
 
 ## Models and OAuth
 

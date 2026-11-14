@@ -1,4 +1,5 @@
 import type { DetailLevel, RitualSpeed, SceneId, SpreadType } from "@/data/scenes";
+import type { PhysicalCardInput } from "@/lib/physical-cards";
 
 const STORAGE_KEY = "candle-taro:reading-draft";
 const SCENES = ["love", "career", "study", "social", "choice", "body", "custom"];
@@ -12,6 +13,7 @@ export type ReadingDraftFields = {
   speed: RitualSpeed;
   silentReveal: boolean;
   advancedOpen: boolean;
+  physicalCards?: (PhysicalCardInput | null)[];
 };
 
 export type ReadingDraft = {
@@ -41,6 +43,15 @@ export function parseReadingDraft(raw: string | null): ReadingDraft | null {
         sceneId: f.sceneId, question: f.question, spread: f.spread,
         detail: f.detail, speed: f.speed, silentReveal: f.silentReveal,
         advancedOpen: f.advancedOpen,
+        ...(Array.isArray(f.physicalCards) &&
+          f.physicalCards.length <= 10 &&
+          f.physicalCards.every((card: unknown) => {
+            if (card === null) return true;
+            if (!card || typeof card !== "object") return false;
+            const { cardId, reversed } = card as Record<string, unknown>;
+            return typeof cardId === "string" && cardId.length <= 40 &&
+              typeof reversed === "boolean";
+          }) && { physicalCards: f.physicalCards }),
       },
     };
   } catch {

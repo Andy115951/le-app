@@ -41,6 +41,10 @@ const conflictMigration = await readFile(
   new URL('../supabase/migrations/202610270002_manual_draw_conflicts.sql', import.meta.url),
   'utf8',
 );
+const physicalMigration = await readFile(
+  new URL("../supabase/migrations/202611080001_physical_card_entry.sql", import.meta.url),
+  "utf8",
+);
 
 test('non-retryable business conflicts map to a recoverable conflict without swallowing quota errors', () => {
   for (const message of ['draw_conflict', 'request_conflict']) {
@@ -128,6 +132,12 @@ test("actual manual-draw migration: ownership, hidden state, quota, cut and immu
         [JSON.stringify(value)],
       )
     )[0];
+  const createPhysical = async (value) =>
+    (
+      await rows("select * from public.tarot_create_physical_reading($1::jsonb)", [
+        JSON.stringify(value),
+      ])
+    )[0];
   const act = async (
     value,
     action,
@@ -179,6 +189,7 @@ test("actual manual-draw migration: ownership, hidden state, quota, cut and immu
     await db.exec(migration);
     await db.exec(conflictMigration);
     await db.exec(conflictMigration);
+    await db.exec(physicalMigration);
     await rows(
       "insert into public.tarot_users(id,username,password_hash) values($1,'synthetic_manual_user','hash'),($2,'synthetic_other','hash')",
       [user, other],
@@ -193,10 +204,45 @@ test("actual manual-draw migration: ownership, hidden state, quota, cut and immu
             "42501",
           );
           await denied(create(value), "42501");
+          await denied(createPhysical(value), "42501");
           await denied(act(value, "cut", 0, 20), "42501");
           await db.exec("reset role");
         }
         await db.exec("set role service_role");
+      },
+    );
+    await t.test(
+      "physical creation preserves card order, uses the shared quota, and cannot replace a digital draw",
+      async () => {
+        const cards = [
+          { cardId: "major_00", reversed: false },
+          { cardId: "major_08", reversed: true },
+          { cardId: "major_17", reversed: false },
+        ];
+        const physical = input(600, { physical_cards: cards });
+        await denied(createPhysical({ ...physical, physical_cards: [cards[0], cards[0], cards[2]] }), "22023");
+        const saved = await createPhysical(physical);
+        assert.equal(saved.status, "revealed");
+        assert.equal(saved.draw_state, null);
+        assert.deepEqual(saved.spread_result, {
+          source: "physical",
+          spread: "three_card",
+          cards: cards.map((card, index) => ({ ...positionsFor("three_card")[index], ...card })),
+        });
+        assert.deepEqual((await createPhysical(physical)).spread_result, saved.spread_result);
+        await assert.rejects(
+          createPhysical({ ...physical, physical_cards: cards.toReversed() }),
+          { code: "P0001", message: "request_conflict" },
+        );
+        const { physical_cards: physicalCards, ...digital } = physical;
+        await assert.rejects(create(digital), { code: "P0001", message: "request_conflict" });
+        await assert.rejects(create({ ...digital, id: uuid(601) }), { code: "P0001", message: "reading_quota" });
+        const existingDigital = input(602);
+        await create(existingDigital);
+        await assert.rejects(
+          createPhysical({ ...existingDigital, physical_cards: physicalCards }),
+          { code: "P0001", message: "request_conflict" },
+        );
       },
     );
     await t.test(

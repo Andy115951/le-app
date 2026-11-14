@@ -16,6 +16,7 @@ import {
 } from "@/lib/store/readings";
 import { isReadingId } from "@/lib/reading-id";
 import { isManualDrawConflict } from "@/lib/manual-draw";
+import { parsePhysicalCards } from "@/lib/physical-cards";
 
 export async function GET() {
   const user = await getCurrentUser();
@@ -70,6 +71,21 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: "未知牌阵" }, { status: 400 });
     }
     const spreadType = rawSpread;
+    const drawSource = body.drawSource ?? "digital";
+    if (
+      (drawSource !== "digital" && drawSource !== "physical") ||
+      (drawSource === "digital" && "physicalCards" in body)
+    )
+      return NextResponse.json({ error: "无效的抽牌方式" }, { status: 400 });
+    const physicalCards =
+      drawSource === "physical"
+        ? parsePhysicalCards(body.physicalCards, spreadType)
+        : null;
+    if (drawSource === "physical" && !physicalCards)
+      return NextResponse.json(
+        { error: "请为每个牌位选一张不同的牌，并确认正逆位。" },
+        { status: 400 },
+      );
     const detailLevel = (body.detailLevel || "brief") as DetailLevel;
     const ritualSpeed = (body.ritualSpeed || "normal") as RitualSpeed;
     if (
@@ -90,6 +106,7 @@ export async function POST(req: Request) {
         detailLevel,
         ritualSpeed,
         silentReveal,
+        physicalCards: physicalCards ?? undefined,
       });
     } catch (e) {
       if (

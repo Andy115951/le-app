@@ -161,7 +161,10 @@ export function ReadingClient({
   const [reading, setReading] = useState(initialReading);
   const [wasManualDraw] = useState(Boolean(initialReading.manualDraw));
   const [messages, setMessages] = useState(initialMessages);
-  const [ritualDone, setRitualDone] = useState(initialMessages.length > 0);
+  const physical = reading.spreadResult.source === "physical";
+  const [ritualDone, setRitualDone] = useState(
+    initialMessages.length > 0 || physical,
+  );
   const [interpreting, setInterpreting] = useState(false);
   const [sending, setSending] = useState(false);
   const [draft, setDraft] = useState("");
@@ -377,9 +380,13 @@ export function ReadingClient({
           <Badge variant="outline">
             {reading.detailLevel === "brief" ? "简要" : "详细"}
           </Badge>
-          <Badge variant="secondary" aria-label={`仪式速度：${speedLabel}`}>
-            {speedLabel}
-          </Badge>
+          {physical ? (
+            <Badge variant="secondary">实体牌</Badge>
+          ) : (
+            <Badge variant="secondary" aria-label={`仪式速度：${speedLabel}`}>
+              {speedLabel}
+            </Badge>
+          )}
           {reading.silentReveal ? (
             <Badge variant="outline" aria-label="静默模式">
               静默
@@ -406,7 +413,7 @@ export function ReadingClient({
             speed={reading.ritualSpeed}
             spread={reading.spreadResult}
             scene={reading.scene}
-            alreadyDone={initialMessages.length > 0}
+            alreadyDone={initialMessages.length > 0 || physical}
             revealOnly={wasManualDraw || reading.manuallyDrawn}
             onDone={() => setRitualDone(true)}
           />
