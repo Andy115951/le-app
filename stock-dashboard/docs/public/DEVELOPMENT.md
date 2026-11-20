@@ -32,6 +32,32 @@ scrolling to that panel.
 When adding a local client module, add it to `pwa-app-shell.mjs` and update the
 service-worker cache version. The PWA cache-policy test enforces this contract.
 
+## QQQ drawdown and VXN study
+
+Run the local, read-only historical study with Node.js 22:
+
+```sh
+npm run study:drawdown-vxn -- /path/to/local-study-input.json
+npm run --silent study:drawdown-vxn -- /path/to/config.json /path/to/qqq-export /path/to/vxn.csv
+```
+
+Set `evaluationStart` and `evaluationEnd` (inclusive US market dates, `YYYY-MM-DD`), `drawdownPercent` (positive magnitude) and `vxnHighPercentile` (default 90). For direct JSON input also include `sessions` in chronological order. Each row is `{ date, adjustedClose, vxn? }`; `vxn` is `{ value, observedOn, availableOn }`. Provide a complete QQQ trading calendar and at least 505 sessions before evaluation so both the drawdown and lagged VXN rank have time to warm up. Use one split- and distribution-adjusted QQQ closing series throughout. The script validates rows, not an authoritative calendar. Do not fill missing values. Keep nonsynthetic input and output outside the repository.
+
+For direct input, use the latest eligible observation actually known by the end of the US signal date and omit VXN if availability cannot be established. The optional local importer accepts a QQQ daily Yahoo Finance chart JSON or `Date,Adj Close` CSV, and a [FRED VXNCLS](https://fred.stlouisfed.org/series/VXNCLS) CSV. It joins on observed session date then uses a declared **publication proxy**, not historical release timestamps: `vxnLagSessions: 1` (default) uses the previous session, while `0` is a same-day sensitivity check. `vxnNonSessionDates` may list externally confirmed non-session dates to exclude; unmatched dates otherwise fail validation, and no observation is shifted to a different date. Verify usage rights before importing; the tool does not download data or write to the database.
+
+- Mark only the first crossing at or below the 252-session drawdown boundary. Rearm when the close rises above that boundary. A drawdown already in progress at warmup does not retrigger until then. Several crossings can still belong to one broader market decline.
+- Rank the VXN available on that crossing date using the share of known observations strictly below it in the preceding 504 sessions as measured from the observation date. Require at least 454 observations, count each observation date once, and exclude the ranked observation itself. Split the same drawdown cohort into high, not high, and missing/insufficient groups. A fixed-point comparison is disabled by default; provide a positive `vxnThreshold` only to opt in. It does not change the percentile groups. Missing data never moves a signal to a later date.
+- Start at the next session's adjusted close and measure outcomes over 22, 126 and 252 additional sessions. Report positive frequency, median and lower-tail returns, and the lower tail of the worst closing return from entry. Compare high versus not high, with the covered drawdown cohort as a baseline. The shared non-overlap check selects windows chronologically **before** splitting by VXN. Unmatured outcomes are excluded; non-overlap is not proof of independence.
+- Freeze the parameters before examining a later evaluation period. The initial historical holdout used 2015-01-01 through 2025-12-31, drawdown 10%, percentile 90, with lag 1 primary and lag 0 as a sensitivity. VXN 30 was an exploratory comparison, not a default. The study is retrospective, not a prospective live test. Sparse or regime-concentrated outcomes are inconclusive. This is not an execution simulation or a forecast; costs, taxes and FX are excluded.
+
+## Nasdaq futures before a fund cutoff
+
+`npm run study:nq-cutoff -- /path/to/local-input.json` runs a separate, local QQQ direction study. NQ is a market context feature, not a fund NAV or order recommendation. Freeze `cutoffBeijing` (`HH:mm`, for example `14:55`, not a fund cutoff claim), `evaluationStart`, and `evaluationEnd` before inspecting historical outcomes. Use only dates on which the fund accepts the intended order and has a mapped US session if evaluating a particular fund; this tool does not encode fund calendars or order terms.
+
+Supply `rows` in ascending US market `date` (`YYYY-MM-DD`), one row per eligible session. Each row has `qqq: { previousCloseAt, openAt, closeAt, previousClose, open, close }` and optionally `nq: { reference, snapshot }`. All `At` fields use UTC ISO timestamps ending in `Z`; use actual session times, including shortened sessions. Use consistent QQQ price adjustments across the open and both closes. Both quotes carry `{ contract, price, observedAt, availableAt }`: use the same dated E-mini contract in both (e.g. `NQZ25`), with the reference at or just before the prior US close and the snapshot at or just before the Beijing cutoff. Select the contract and quotes without future information. The script rejects mismatched contracts, quotes unavailable by the cutoff and quotes more than 15 minutes older than their reference time. Do not infer `availableAt` from a delayed feed's observation timestamp.
+
+Compare the sign of NQ's change with the QQQ opening gap, close versus prior close, and close versus open. Each score uses the same non-flat sample for the NQ signal and the always-up baseline, with exclusions and sample sizes reported. Keep data outside the repo. Historical intraday inputs and availability must be validated before reporting real-world accuracy: daily futures bars cannot reconstruct this study. For a real fund, pricing day, NAV, holidays, currency and tracking difference must be handled separately.
+
 ## Data and configuration
 
 Personal watchlists, preferences, and logs are stored in the browser by default. The app accepts the Supabase URL and public key for sync and also persists the login session in the browser. Server secrets are used only by APIs and maintenance tasks.

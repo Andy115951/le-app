@@ -32,6 +32,8 @@
     "evaluation:tree": "node scripts/build-walk-forward-tree.js",
     "evaluation:regimes": "node scripts/build-evaluation-regime-diagnostics.js",
     "evaluation:backtest": "node scripts/build-walk-forward-backtest.js",
+    "study:drawdown-vxn": "node scripts/study-drawdown-vxn.js",
+    "study:nq-cutoff": "node scripts/study-nq-cutoff.js",
     "test": "node --test"
   },
   "engines": {

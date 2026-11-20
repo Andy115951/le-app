@@ -309,6 +309,13 @@ select:focus {
   gap: 10px;
 }
 
+.volatility-description, .volatility-note { margin: 0 0 10px; line-height: 1.55; }
+.volatility-note { color: var(--sub); font-size: 0.85rem; }
+.nq-note { margin-top: 14px; }
+.volatility-links { display: flex; flex-wrap: wrap; gap: 8px 14px; }
+.volatility-links a { color: var(--brand); font-size: 0.88rem; font-weight: 600; text-decoration: none; }
+.volatility-links a:hover { text-decoration: underline; }
+
 .workspace-body {
   display: grid;
   gap: 12px;

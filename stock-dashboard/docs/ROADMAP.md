@@ -27,6 +27,9 @@ move, or generate trading instructions.
 - The client is organized into four URL-addressable workspaces: `Today`,
   `Calendar`, `Portfolio`, and `Research`. The daily workspace remains the
   default; calendar and research reads load only when their workspace opens.
+- The daily view links to Cboe VXN and FRED's closing history as external
+  volatility context. It does not fetch or republish their values; verify data
+  rights before adding an automatically updated quote to the public site.
 
 ## Priorities
 
