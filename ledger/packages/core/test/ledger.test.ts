@@ -514,8 +514,14 @@ test("archiving all accounts clears the default; reopening one restores a usable
 });
 
 test("simple entries need no account or checkpoint and still count by month and label", () => {
-  const fresh = emptyLedger(newId);
+  const blank = emptyLedger(newId);
+  assert.equal(recordingMode(blank), "accounts");
+  const fresh = run(blank, { type: "ledger.useSimple" }).state;
   assert.equal(recordingMode(fresh), "simple");
+  assert.equal(
+    recordingMode(parseBackup(exportBackup(fresh)).ledger),
+    "simple",
+  );
   const labelId = fresh.labels.find(
     (label) => label.direction === "expense",
   )!.id;
@@ -819,4 +825,48 @@ test("joy allowance carries its limit forward, counts marked spending, and credi
   const restored = parseBackup(exportBackup(state)).ledger;
   assert.equal(restored.formatVersion, 1);
   assert.deepEqual(restored.joyBudgets, state.joyBudgets);
+});
+
+test("loan advances and principal repayments update balances without counting as income or expenses", () => {
+  let state = fixture();
+  const bank = state.accounts[0].id;
+  const openingNet = assets(state).netMinor;
+  const loan = run(state, {
+    type: "account.create",
+    name: "Synthetic installment",
+    kind: "credit",
+    creditType: "loan",
+    openingMinor: 0,
+    openedAt: time,
+  });
+  state = loan.state;
+  const loanId = loan.resultId!;
+  state = run(state, {
+    type: "entry.create",
+    entry: entry(loanId, "transfer", 30_000, { toAccountId: bank }),
+  }).state;
+  assert.equal(assets(state).netMinor, openingNet);
+  assert.equal(balance(state, loanId), -30_000);
+
+  state = run(state, {
+    type: "entry.create",
+    entry: entry(bank, "transfer", 12_000, { toAccountId: loanId }),
+  }).state;
+  assert.equal(assets(state).netMinor, openingNet);
+  assert.equal(balance(state, loanId), -18_000);
+  assert.equal(report(state, "2026-03").incomeMinor, 0);
+  assert.equal(report(state, "2026-03").expenseMinor, 0);
+
+  state = run(state, {
+    type: "entry.create",
+    entry: entry(bank, "expense", 900, { note: "Synthetic interest" }),
+  }).state;
+  assert.equal(report(state, "2026-03").expenseMinor, 900);
+  assert.equal(assets(state).netMinor, openingNet - 900);
+  const restored = parseBackup(exportBackup(state)).ledger;
+  assert.equal(restored.formatVersion, 1);
+  assert.equal(
+    restored.accounts.find((a) => a.id === loanId)?.creditType,
+    "loan",
+  );
 });

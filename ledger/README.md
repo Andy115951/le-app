@@ -41,7 +41,7 @@ The entry screen offers Expense / Income / Transfer, defaults to Expense, and op
 - Tap a label to select it and tap again to clear it. Show common labels directly; use “+” for more labels or creation.
 - Confirm successful saves; expose editing and deletion in transaction details.
 
-Separate amount input from other fields and focus it on entry; support physical keyboard input on desktop. New books start with Simple recording: save an expense or income without choosing an account, with labels still optional. Account-by-account recording defaults to the previously selected account. Prevent repeated submission during saving and preserve input on failure for editing or retry. Cashew's amount-entry and default-account interactions inform this design, implemented using this project's simpler flow.
+Separate amount input from other fields and focus it on entry; support physical keyboard input on desktop. New books start with detailed recording and use the previously selected account when available. Quick entry saves income or spending without an account. Turn on Simple recording in Settings to track assets by overall totals. Prevent repeated submission during saving and preserve input on failure for editing or retry. Cashew's amount-entry and default-account interactions inform this design, implemented using this project's simpler flow.
 
 Initial labels are suggestions whose wording can be refined during UI review:
 
@@ -68,9 +68,9 @@ Use balance adjustments for missed cash entries and valuation updates for invest
 
 For frequent recurring investments, users may reconcile actual bank and investment balances together periodically instead of recording each transfer. If actual contributions or withdrawals are known, allow a period-total transfer followed by reconciliation of the remaining difference. If only balances are known, reconcile them separately and mark the changes as reconciliation differences; never infer investment returns from those differences. Missing or unconfirmed investment deductions must not automatically become spending. Totals combining balances reconciled on different dates are approximate.
 
-## 5. Credit cards: record spending once, repayments as transfers
+## 5. Credit cards, loans and installments
 
-Credit-card accounts track outstanding debt; credit limits are not assets. Opening debt is an initial liability, not current-month spending.
+Under Assets, Repayment shows the outstanding amounts for credit cards, loans and installments. Net worth subtracts their balances. Record existing borrowing as the opening principal still owed. For newly received funds, transfer from the loan account to the receiving account. Record principal repayments as transfers from the payment account to the loan, and enter separately paid interest and fees as expenses.
 
 | Action (synthetic example)     | Income/spending report              | Account effects                                                  |
 | ------------------------------ | ----------------------------------- | ---------------------------------------------------------------- |
@@ -87,17 +87,17 @@ Support partial repayments. Statement dates, repayment reminders, installment sc
 - Monthly spending includes recorded consumption and fees; transfers and investment contributions are excluded.
 - Monthly surplus is recorded income minus recorded spending, not account balances or changes in total assets.
 - Total assets equal cash balances plus latest investment valuations without double counting.
-- Recorded net worth is total assets minus recorded liabilities, including credit-card debt in the first version. It does not represent a complete financial position if other liabilities are missing.
+- Recorded net worth is total assets minus recorded liabilities, including credit-card, loan and installment balances.
 - Show balance adjustments and valuation changes separately from everyday income/spending. Assign months using transaction time and the agreed ledger timezone.
 
-Default to CNY; defer other borrowing and currencies until needed. Refunds reverse the linked original expense, allow partial refunds, and reduce spending in the refund month, rather than ordinary income. A month containing only refunds may have negative spending.
+The ledger uses CNY. Refunds reverse the linked original expense, allow partial refunds, and reduce spending in the refund month, rather than ordinary income. A month containing only refunds may have negative spending.
 
 ## 7. Screens and platform experience
 
 - Overview: monthly income, spending, surplus, total assets, debt, recorded net worth, and recent entries.
 - Transactions: date-grouped entries with filtering, editing, and deletion; reports link to corresponding entries.
 - Add entry: an easy-to-reach primary action, amount first, optional label and note.
-- Assets: balances, investment valuations, card debt and repayments, transfers, reconciliation, and valuation updates.
+- Assets: balances, investment valuations, repayment tracking, transfers, reconciliation, and valuation updates.
 - Settings: label management, backup/restore, and other infrequent actions.
 
 Optimize mobile for quick one-handed entry and desktop for keyboard entry and wider lists. Confirm navigation and layout with screen drafts; platforms need not have identical layouts.

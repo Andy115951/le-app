@@ -59,6 +59,7 @@ export interface RecordBase {
 export interface Account extends RecordBase {
   name: string;
   kind: AccountKind;
+  creditType?: "loan";
   openingMinor: number;
   openedAt: string;
   archived?: boolean;
@@ -136,6 +137,7 @@ export type Command =
       type: "account.create";
       name: string;
       kind: AccountKind;
+      creditType?: Account["creditType"];
       openingMinor: number;
       openedAt: string;
     }
@@ -190,6 +192,7 @@ export type Command =
   | { type: "joyBudget.set"; month: string; limitMinor: number }
   | { type: "assets.confirmQuick" }
   | ({ type: "assets.checkpoint" } & AssetAmounts)
+  | { type: "ledger.useSimple" }
   | {
       type: "ledger.useAccounts";
       balances: { accountId: string; actualMinor: number }[];
@@ -342,7 +345,7 @@ export function emptyLedger(newId: () => string): Ledger {
   };
 }
 export function recordingMode(s: Ledger): RecordingMode {
-  return s.recordingMode ?? (s.accounts.length ? "accounts" : "simple");
+  return s.recordingMode ?? "accounts";
 }
 
 function setRecordingMode(s: Ledger, mode: RecordingMode) {
@@ -457,6 +460,11 @@ export function validateLedger(data: unknown): asserts data is Ledger {
     invariant(
       ["cash", "investment", "credit"].includes(a.kind),
       "账户类型无效",
+    );
+    invariant(
+      a.creditType === undefined ||
+        (a.kind === "credit" && a.creditType === "loan"),
+      "借款账户类型无效",
     );
     invariant(
       a.archived === undefined || typeof a.archived === "boolean",
@@ -677,6 +685,9 @@ export function execute(
         version: 1,
         name: command.name.trim(),
         kind: command.kind,
+        ...(command.creditType !== undefined && {
+          creditType: command.creditType,
+        }),
         openingMinor: command.openingMinor,
         openedAt: command.openedAt,
       };
@@ -918,6 +929,15 @@ export function execute(
             cashMinor + investmentMinor - debtMinor - estimate.netMinor,
         }),
       });
+      break;
+    }
+    case "ledger.useSimple": {
+      invariant(recordingMode(s) === "accounts", "当前已经使用简易记账");
+      invariant(
+        s.accounts.length === 0 && !s.assetCheckpoints?.length,
+        "先盘点资产，再切换到简易记账",
+      );
+      setRecordingMode(s, "simple");
       break;
     }
     case "ledger.useAccounts": {

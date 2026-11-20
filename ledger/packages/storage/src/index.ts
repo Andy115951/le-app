@@ -166,6 +166,7 @@ export class LedgerRepository {
           if (
             command.type === "account.delete" ||
             command.type === "ledger.useAccounts" ||
+            command.type === "ledger.useSimple" ||
             (current.ledger.formatVersion === 1 &&
               result.state.formatVersion === 2 &&
               current.ledger.accounts.length > 0) ||
