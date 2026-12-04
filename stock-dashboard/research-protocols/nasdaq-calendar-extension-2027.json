@@ -1,0 +1,19 @@
+{
+  "verifiedThrough": "2027-12-31",
+  "closedDates": [
+    "2027-01-01",
+    "2027-01-18",
+    "2027-02-15",
+    "2027-03-26",
+    "2027-05-31",
+    "2027-06-18",
+    "2027-07-05",
+    "2027-09-06",
+    "2027-11-25",
+    "2027-12-24"
+  ],
+  "earlyCloseDates": ["2027-11-26"],
+  "source": "https://www.nasdaq.com/docs/2027-trading-calendar",
+  "sourceSha256": "9f751f5b9fdacebffbeab1c87b03d368cf92659c1fc7df2a28b3b72614a3a57b",
+  "verifiedOn": "2026-11-27"
+}

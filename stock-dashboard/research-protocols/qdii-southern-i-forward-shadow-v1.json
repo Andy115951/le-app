@@ -1,0 +1,24 @@
+{
+  "id": "qdii-southern-i-forward-shadow-v1",
+  "shareCode": "021000",
+  "channel": "southern-direct-public-model",
+  "frozenAt": "2026-11-27T11:32:01.996Z",
+  "start": "2026-12-01",
+  "scope": "Public hypothetical Southern direct-sale shadow only, no actual account or orders",
+  "feedProtocolSha256": "68369a615de83f4b9827f2112cfe15ae37766249bb5202bbd376d90cd26408e1",
+  "implementationSha256": "562032f346b96ef2ff9d1bf97323b37997bdffb754a23af34d4c9b258730ddc2",
+  "budgetCents": 4000,
+  "ordinaryCents": 16000,
+  "purchaseFeeBps": 0,
+  "reservePercent": 50,
+  "dipPercent": 3,
+  "waitSessions": 22,
+  "horizons": [
+    12,
+    36,
+    60,
+    120
+  ],
+  "primaryMonths": 60,
+  "minRelativeEdgePercent": 0.5
+}

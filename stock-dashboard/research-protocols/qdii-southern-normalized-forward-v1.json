@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "id": "qdii-southern-normalized-forward-v1",
+  "frozenAt": "2026-11-28T09:01:31.348Z",
+  "start": "2026-12-01",
+  "scope": "Read-only retrospective-selected 14th schedule tested on future Southern I receipts; same parent evidence, no orders",
+  "parentProtocolSha256": "4a6b3e81df6a93143111094aeb4f7a9299f21364b79e2519dfa917d90f341e7e",
+  "implementationSha256": "c2934d3cccfdf31ddf9df66d28a0fa14287da692c1077fc9e7dd691779c9ab34",
+  "fundingDayShanghai": 14,
+  "volatilitySessions": 20,
+  "multiple": 2,
+  "frequencyControlPercent": -3.9930707143380983,
+  "markAfterSessions": 22,
+  "horizons": [
+    12,
+    36,
+    60,
+    120
+  ],
+  "primaryMonths": 60,
+  "minRelativeEdgePercent": 0.5,
+  "minTriggerQuarters": 5
+}

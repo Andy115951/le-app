@@ -7,6 +7,7 @@ const { getStoredDailyFeatures, normalizeFeatureDate } = require("../../lib/dail
 const { getNasdaqMarketHistory } = require("../../lib/market-history-capture");
 const { getStoredForwardLabels } = require("../../lib/market-label-store");
 const { getStoredDailyPrices } = require("../../lib/price-history-store");
+const { buildNdxCloseReference } = require("../../lib/ndx-close-reference");
 const { getStoredSimilarDays } = require("../../lib/similar-day-store");
 const { getCurrentMarketScenario } = require("../../lib/current-market-scenario");
 const { getDailyResearchPacket } = require("../../lib/daily-research-packet");
@@ -258,12 +259,14 @@ const resources = {
   async prices(req, res) {
     try {
       const result = await getStoredDailyPrices(req.query?.symbol || "QQQ", req.query?.limit);
-      res.setHeader("Cache-Control", "s-maxage=300, stale-while-revalidate=900");
+      const ndx = result.instrument.symbol === "NDX";
+      res.setHeader("Cache-Control", ndx ? "no-store" : "s-maxage=300, stale-while-revalidate=900");
       sendJson(res, 200, {
         ok: true,
         instrument: result.instrument,
         count: result.prices.length,
-        prices: result.prices
+        prices: result.prices,
+        ...(ndx ? { closeReference: buildNdxCloseReference(result.prices) } : {})
       });
     } catch (error) {
       if (/Unsupported market symbol|Instrument is not registered/.test(error?.message || "")) {

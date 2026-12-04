@@ -1,0 +1,13 @@
+{
+  "scope": "Retrospective collection plan only; no entitlement or forward-trial change",
+  "cutoffShanghai": "13:30",
+  "lookbackMinutes": 15,
+  "rollSource": "https://www.cmegroup.com/trading/equity-index/rolldates.html",
+  "contracts": [
+    { "from": "2026-01-01", "symbol": "NQH26" },
+    { "from": "2026-03-16", "symbol": "NQM26" },
+    { "from": "2026-06-15", "symbol": "NQU26" },
+    { "from": "2026-09-14", "symbol": "NQZ26" }
+  ],
+  "earlyCashClosesNy": {}
+}

@@ -464,25 +464,6 @@
         <div class="overview-body" id="marketPulseBody"></div>
       </article>
 
-      <article class="card overview-card volatility-card">
-        <div class="overview-head">
-          <div>
-            <p class="eyebrow">VOLATILITY CONTEXT</p>
-            <h2>VXN 纳指波动率</h2>
-          </div>
-        </div>
-        <p class="volatility-description">反映纳斯达克 100 指数期权隐含的未来 30 天预期波动；它不预测涨跌方向，也不能单独作为买卖信号。</p>
-        <p class="volatility-note">数值与更新时间请在来源页面查看；FRED 展示的是每日收盘数据，并非实时行情。</p>
-        <div class="volatility-links">
-          <a href="https://www.cboe.com/data/quotes/_vxn/dashboard" target="_blank" rel="noopener noreferrer">查看 Cboe VXN 行情 <span aria-hidden="true">↗</span></a>
-          <a href="https://fred.stlouisfed.org/series/VXNCLS" target="_blank" rel="noopener noreferrer">查看 FRED 收盘历史 <span aria-hidden="true">↗</span></a>
-        </div>
-        <p class="volatility-note nq-note"><strong>NQ 纳指期货</strong>：盘前价格可反映市场已知信息，不代表美股收盘方向或基金净值。请留意报价时间和延迟。</p>
-        <div class="volatility-links">
-          <a href="https://www.cmegroup.com/markets/equities/nasdaq/e-mini-nasdaq-100.quotes.html" target="_blank" rel="noopener noreferrer">查看 CME NQ 行情 <span aria-hidden="true">↗</span></a>
-        </div>
-      </article>
-
       <article class="card overview-card">
         <div class="overview-head">
           <div>
@@ -514,6 +495,243 @@
         </div>
         <div class="overview-body" id="currentScenarioBody" aria-live="polite"></div>
       </article>
+
+      <article class="card overview-card volatility-card" id="vxnTrend" aria-labelledby="vxnTrendHeading">
+        <div class="overview-head">
+          <div>
+            <p class="eyebrow">VOLATILITY CONTEXT</p>
+            <h2 id="vxnTrendHeading">VXN 纳指波动率走势</h2>
+          </div>
+        </div>
+        <p class="volatility-description">反映纳斯达克 100 指数期权隐含的未来 30 天预期波动，不预测涨跌方向。</p>
+        <p class="volatility-note">此处显示日收盘数据，并非实时行情。请以图表标注的最后观测日和来源为准。</p>
+        <div class="vxn-trend-frame">
+          <div class="vxn-trend-empty" data-vxn-empty>
+            <strong>暂无 VXN 收盘历史</strong>
+            <p>已有云端数据的账号可以登录查看，也可从 <a href="https://fred.stlouisfed.org/series/VXNCLS" target="_blank" rel="noopener noreferrer">FRED VXNCLS</a> 下载 CSV 在本机查看。</p>
+          </div>
+          <div data-vxn-content hidden>
+            <div class="vxn-trend-head">
+              <div class="vxn-trend-reading" aria-live="polite">
+                <span>最后收盘 · <time data-vxn-date></time>（美股日期）</span>
+                <strong data-vxn-close></strong>
+                <span data-vxn-change></span>
+                <span data-vxn-chart-source></span>
+              </div>
+              <label class="vxn-trend-range" hidden>数据来源
+                <select data-vxn-source>
+                  <option value="cloud">账号数据</option>
+                  <option value="local">本机 CSV</option>
+                </select>
+              </label>
+              <label class="vxn-trend-range">显示周期
+                <select data-vxn-range>
+                  <option value="30">近 30 日</option>
+                  <option value="90" selected>近 90 日</option>
+                  <option value="180">近半年</option>
+                  <option value="365">近一年</option>
+                </select>
+              </label>
+            </div>
+            <div class="vxn-trend-plot">
+              <div class="vxn-trend-axis" data-vxn-axis aria-hidden="true"></div>
+              <svg data-vxn-chart viewBox="0 0 1000 160" preserveAspectRatio="none" aria-hidden="true">
+                <path class="vxn-trend-grid" d="M0 0H1000 M0 53.33H1000 M0 106.67H1000 M0 160H1000" vector-effect="non-scaling-stroke"/>
+                <path class="vxn-trend-area" data-vxn-area/>
+                <polyline class="vxn-trend-line" data-vxn-line vector-effect="non-scaling-stroke"/>
+              </svg>
+              <div class="vxn-trend-dates" data-vxn-dates aria-hidden="true"></div>
+            </div>
+            <p class="volatility-note vxn-trend-summary" data-vxn-summary aria-live="polite"></p>
+          </div>
+          <div class="vxn-trend-controls">
+            <label class="vxn-trend-import">导入 VXN CSV
+              <input type="file" accept=".csv,text/csv" data-vxn-file>
+            </label>
+            <button type="button" data-vxn-clear hidden>清除本机数据</button>
+          </div>
+          <p class="volatility-note vxn-trend-status" data-vxn-status role="status">文件只保存在当前浏览器，不上传，也不跨设备同步。</p>
+          <p class="volatility-note vxn-trend-status" data-vxn-cloud-status role="status">登录云端账号后可查看该账号已接入的 VXN 日线。</p>
+        </div>
+        <div class="volatility-links">
+          <a href="https://www.tradingview.com/symbols/CBOE-VXN/" target="_blank" rel="noopener noreferrer">直接看 TradingView 走势 <span aria-hidden="true">↗</span></a>
+          <a href="https://www.cboe.com/data/quotes/_vxn/dashboard" target="_blank" rel="noopener noreferrer">Cboe VXN 行情 <span aria-hidden="true">↗</span></a>
+          <a href="https://fred.stlouisfed.org/series/VXNCLS" target="_blank" rel="noopener noreferrer">Cboe 收盘数据（经 FRED）<span aria-hidden="true">↗</span></a>
+        </div>
+        <p class="volatility-note nq-note"><strong>NQ 纳指期货</strong>是独立的盘前参考，不代表美股收盘方向或基金净值。<a href="https://www.cmegroup.com/markets/equities/nasdaq/e-mini-nasdaq-100.quotes.html" target="_blank" rel="noopener noreferrer">查看 CME NQ 行情</a>，留意报价时间和延迟。</p>
+      </article>
+    </section>
+
+    <section class="card ndx-drawdown" id="ndxDrawdown" aria-labelledby="ndxDrawdownTitle">
+      <div class="overview-head ndx-drawdown-heading">
+        <div>
+          <p class="eyebrow">NASDAQ-100 DRAWDOWN</p>
+          <h2 id="ndxDrawdownTitle">纳指 100 距高点的回撤</h2>
+          <p>按 NDX 美股日收盘计算，不使用盘中高点，也不是基金净值。</p>
+        </div>
+        <button type="button" data-ndx-refresh>更新日线</button>
+      </div>
+      <p class="ndx-drawdown-status" data-ndx-status role="status">打开本节后读取 NDX 收盘日线。</p>
+      <div data-ndx-body hidden>
+        <div class="ndx-drawdown-toolbar">
+          <div>
+            <p data-ndx-as-of></p>
+            <small data-ndx-coverage></small>
+          </div>
+          <label>回撤基准
+            <select data-ndx-lookback>
+              <option value="all">已收录历史</option>
+              <option value="252">最近 252 个交易日</option>
+            </select>
+          </label>
+        </div>
+        <dl class="ndx-drawdown-metrics">
+          <div class="ndx-drawdown-lead">
+            <dt>距离前高</dt>
+            <dd data-ndx-drawdown></dd>
+            <dd class="ndx-drawdown-meta" data-ndx-gap></dd>
+          </div>
+          <div>
+            <dt>最新收盘</dt>
+            <dd data-ndx-close></dd>
+          </div>
+          <div>
+            <dt>参考区间收盘高点</dt>
+            <dd data-ndx-peak></dd>
+            <dd class="ndx-drawdown-meta" data-ndx-peak-date></dd>
+          </div>
+        </dl>
+        <dl class="ndx-drawdown-period">
+          <div><dt>当周</dt><dd data-ndx-week></dd></div>
+          <div><dt>当月</dt><dd data-ndx-month></dd></div>
+          <div><dt>年初至今</dt><dd data-ndx-year></dd></div>
+        </dl>
+        <p class="ndx-drawdown-note">周、月、年涨跌均截至最新收盘，与该周期开始前的最后一笔收盘比较；没有基准则显示 --。</p>
+
+        <section class="ndx-top-up" data-ndx-top-up aria-labelledby="ndxTopUpTitle">
+          <div class="ndx-top-up-head">
+            <div>
+              <p class="eyebrow">OPTIONAL TOP-UP</p>
+              <h3 id="ndxTopUpTitle">本轮追加</h3>
+            </div>
+            <small>定投照常 · 只记录额外投入</small>
+          </div>
+          <p class="ndx-drawdown-note" data-top-up-round></p>
+          <dl class="ndx-top-up-totals" aria-live="polite">
+            <div><dt>本轮已确认追加</dt><dd data-top-up-spent-value>--</dd></div>
+            <div><dt>剩余预算（未扣待确认）</dt><dd data-top-up-remaining>--</dd><dd class="ndx-top-up-limit-note" data-top-up-limit-note></dd></div>
+          </dl>
+          <div class="ndx-top-up-policy">
+            <p data-top-up-review-summary role="status">等待纳指 100 收盘数据。</p>
+            <p>定投照常。回撤档位只用于提醒和复核，不是申购门槛。已安排的额外资金以最早可申购日为基准，先核对开放、截止时间和渠道余量。</p>
+          </div>
+          <ol class="ndx-top-up-steps" aria-label="本轮回撤提醒和复核">
+            <li data-top-up-level="10">
+              <strong>10% · 提醒</strong>
+              <span data-top-up-step-status>未触及</span>
+              <small data-top-up-date></small>
+            </li>
+            <li data-top-up-level="15">
+              <strong>15% · 复核</strong>
+              <span data-top-up-step-status tabindex="-1">未触及</span>
+              <small data-top-up-date></small>
+              <button type="button" data-top-up-review="15" aria-label="标记 15% 档已复核" hidden>标记已复核</button>
+            </li>
+            <li data-top-up-level="20">
+              <strong>20% · 复核</strong>
+              <span data-top-up-step-status tabindex="-1">未触及</span>
+              <small data-top-up-date></small>
+              <button type="button" data-top-up-review="20" aria-label="标记 20% 档已复核" hidden>标记已复核</button>
+            </li>
+          </ol>
+          <form class="ndx-top-up-form" data-top-up-form>
+            <label>单轮额度（元）<input data-top-up-budget type="number" min="0" step="0.01" inputmode="decimal" autocomplete="off"></label>
+            <label>本轮累计已确认（元）<input data-top-up-spent type="number" min="0" step="0.01" inputmode="decimal" autocomplete="off" disabled></label>
+            <button type="submit">保存记录</button>
+            <button type="button" data-top-up-reload hidden>载入已保存的冲突项</button>
+          </form>
+          <p class="ndx-top-up-feedback" data-top-up-feedback role="status"></p>
+          <details class="ndx-top-up-preview">
+            <summary>试算已安排的追加</summary>
+            <div class="ndx-top-up-form ndx-top-up-preview-form">
+              <label for="ndxTopUpReady">已安排、尚未申购的额外现金（元）</label>
+              <input id="ndxTopUpReady" data-top-up-ready type="text" inputmode="decimal" autocomplete="off"
+                aria-describedby="ndxTopUpReadyHint ndxTopUpReadyResult">
+              <p class="ndx-drawdown-note" id="ndxTopUpReadyHint">不包括已经提交申购的现金。试算金额不保存，不读取账户或发起申购。</p>
+              <label for="ndxTopUpPending">本轮已提交、尚未确认（元）</label>
+              <input id="ndxTopUpPending" data-top-up-pending type="text" inputmode="decimal" autocomplete="off" disabled
+                aria-describedby="ndxTopUpPendingHint ndxTopUpPendingError">
+              <p class="ndx-drawdown-note" id="ndxTopUpPendingHint">不重复填写已计入累计的订单。确认没有待确认订单就填 0；留空表示还未核对。</p>
+              <p class="ndx-top-up-feedback" id="ndxTopUpPendingError" data-top-up-pending-error hidden>请输入非负金额，最多两位小数。</p>
+              <output id="ndxTopUpReadyResult" for="ndxTopUpReady ndxTopUpPending" data-top-up-ready-result aria-live="polite" aria-atomic="true"></output>
+            </div>
+          </details>
+          <details class="ndx-top-up-preview ndx-top-up-channel" data-top-up-channel>
+            <summary>核对今日申购渠道</summary>
+            <div class="ndx-top-up-form ndx-top-up-preview-form">
+              <label for="ndxTopUpChannelState">我刚核对的渠道状态</label>
+              <select id="ndxTopUpChannelState" data-top-up-channel-state>
+                <option value="unverified">未核对</option>
+                <option value="open">今天开放申购</option>
+                <option value="closed">今天暂停申购</option>
+              </select>
+              <label for="ndxTopUpChannelCutoff">渠道截止时间（上海时间）</label>
+              <input id="ndxTopUpChannelCutoff" data-top-up-channel-cutoff type="time" disabled aria-describedby="ndxTopUpChannelHint">
+              <label for="ndxTopUpChannelHeadroom">渠道实际剩余申购额（元）</label>
+              <input id="ndxTopUpChannelHeadroom" data-top-up-channel-headroom type="text" inputmode="decimal" autocomplete="off" disabled
+                aria-describedby="ndxTopUpChannelHint ndxTopUpChannelResult">
+              <label for="ndxTopUpChannelMinimum">最低起购额（元）</label>
+              <input id="ndxTopUpChannelMinimum" data-top-up-channel-minimum type="text" inputmode="decimal" autocomplete="off" disabled
+                aria-describedby="ndxTopUpChannelResult">
+              <p class="ndx-drawdown-note" id="ndxTopUpChannelHint">不必先有回撤轮次。手填同一渠道和份额，余量已扣定投预留和已提交订单。只有本轮预算也核对后，才合并试算金额。不保存，不读取账户。</p>
+              <output id="ndxTopUpChannelResult" for="ndxTopUpChannelState ndxTopUpChannelCutoff ndxTopUpChannelHeadroom ndxTopUpChannelMinimum"
+                data-top-up-channel-result aria-live="polite" aria-atomic="true"></output>
+            </div>
+          </details>
+          <p class="ndx-drawdown-note">更新时填写累计已确认金额，不是这一次的金额。回撤按全部已返回的 NDX 收盘日线计算，不随表格筛选切换。记录只留在当前浏览器，不自动申购，也不随账号同步。</p>
+        </section>
+
+        <details class="ndx-drawdown-details" open>
+          <summary>逐日明细</summary>
+          <label class="ndx-drawdown-filter">显示
+            <select data-ndx-daily-limit>
+              <option value="10">最近 10 个交易日</option>
+              <option value="20">最近 20 个交易日</option>
+              <option value="60">最近 60 个交易日</option>
+            </select>
+          </label>
+          <div class="ndx-drawdown-scroll" tabindex="0" role="region" aria-label="NDX 逐日明细">
+            <table aria-label="纳指 100 逐日明细">
+              <thead>
+                <tr><th scope="col">美股日期</th><th scope="col">收盘</th><th scope="col">单日点数</th><th scope="col">单日涨跌</th><th scope="col">距当日前高</th></tr>
+              </thead>
+              <tbody data-ndx-daily-rows></tbody>
+            </table>
+          </div>
+          <p class="ndx-drawdown-note">单日变化对比上一笔入库收盘，缺数时可能跨多个交易日。「距当日前高」不使用后来的高点。</p>
+        </details>
+
+        <details class="ndx-drawdown-details">
+          <summary>历史深回撤 <span data-ndx-episode-count></span></summary>
+          <label class="ndx-drawdown-filter">回撤幅度至少
+            <select data-ndx-threshold>
+              <option value="10">10%</option>
+              <option value="15">15%</option>
+              <option value="20">20%</option>
+            </select>
+          </label>
+          <p class="ndx-drawdown-note" data-ndx-episode-empty hidden>当前参考范围内没有达到该幅度的回撤。</p>
+          <div class="ndx-drawdown-scroll" data-ndx-episode-table tabindex="0" role="region" aria-label="NDX 历史回撤">
+            <table aria-label="纳指 100 历史回撤">
+              <thead>
+                <tr><th scope="col">前高日期</th><th scope="col">区间低点</th><th scope="col">最大回撤</th><th scope="col">高点到低点</th><th scope="col">收复日期</th><th scope="col">低点到收复</th></tr>
+              </thead>
+              <tbody data-ndx-episode-rows></tbody>
+            </table>
+          </div>
+          <p class="ndx-drawdown-note">只分析当前参考范围。重新收在前高或以上才结束一轮；未收复时，低点仅表示截至目前的最低收盘。耗时用自然日；可去 <a href="#marketCalendar">市场日历</a> 对照事件，不把新闻当作跌因。</p>
+        </details>
+      </div>
     </section>
 
     <section class="decision-workspace" id="decisionWorkspace">

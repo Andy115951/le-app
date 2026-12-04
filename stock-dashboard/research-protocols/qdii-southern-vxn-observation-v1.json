@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "id": "qdii-southern-vxn-observation-v1",
+  "recordedAt": "2026-11-28T10:23:25.314Z",
+  "start": "2026-12-01",
+  "scope": "Read-only pre-start observation for a retrospective-selected direction and VXN comparison; no orders or promotion",
+  "parentProtocolSha256": "4a6b3e81df6a93143111094aeb4f7a9299f21364b79e2519dfa917d90f341e7e",
+  "implementationSha256": "3fb3a3256446a53820d61ce25fea6ed27486511d6ad6ecd6154933b98115014e",
+  "primaryMonths": 60,
+  "minRelativeEdgePercent": 0.5,
+  "minChangedFundingQuarters": 5
+}

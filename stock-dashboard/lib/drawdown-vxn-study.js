@@ -239,4 +239,4 @@ function buildDrawdownVxnStudy(options) {
   };
 }
 
-module.exports = { buildDrawdownVxnStudy };
+module.exports = { buildDrawdownVxnStudy, isDate, rankVxn, validateDrawdownVxnInput: validate };

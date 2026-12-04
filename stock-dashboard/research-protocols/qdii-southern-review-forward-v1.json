@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "id": "qdii-southern-review-shadow-v1",
+  "frozenAt": "2026-11-28T11:53:05.344Z",
+  "start": "2026-12-01",
+  "firstTriggerUsDate": "2026-12-01",
+  "parentProtocolSha256": "4a6b3e81df6a93143111094aeb4f7a9299f21364b79e2519dfa917d90f341e7e",
+  "implementationSha256": "93faa5bd611f2d818eb70867f2f97063a66abb259bd569676bf33008d740dc06",
+  "levels": [15, 20],
+  "knownCloseDropPercent": 2,
+  "tailPercent": 50,
+  "markAfterSessions": 22
+}

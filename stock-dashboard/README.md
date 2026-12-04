@@ -42,6 +42,7 @@ See the [developer guide](./docs/public/DEVELOPMENT.md) for setup and environmen
 
 - [Product roadmap](./docs/ROADMAP.md): current product direction, boundaries, and priorities.
 - [Guided reading](./docs/guides/beginner-reading.md): how the beginner-facing market reading works and its limits.
+- [Nasdaq-100 extra-contribution evidence](./docs/public/TOP-UP-EVIDENCE.md): the current benchmark, what the backtests establish, and what evidence could change it.
 - [NDX source check archive](./docs/research-sources/ndx-source-check-2026-09-15.md): a dated record of an official-source availability check.
 
 ## Validation

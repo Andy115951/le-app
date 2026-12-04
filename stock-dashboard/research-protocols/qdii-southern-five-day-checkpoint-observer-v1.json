@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "id": "qdii-southern-five-day-checkpoint-observer-v1",
+  "recordType": "historically_selected_annual_model_local_observation_only",
+  "start": "2026-12-01",
+  "fundingYear": 2026,
+  "trainingFrom": "2011-01-01",
+  "trainingThrough": "2025-12-31",
+  "trainingFund": "160213",
+  "trainingCapacity": "constant200",
+  "budgetCents": [4000, 80000],
+  "releaseDeadline": 5,
+  "initialControl": "shared_vxn_and_vxn_vix_fit",
+  "checkpointControls": ["price", "withRelative"],
+  "missingFeatures": "release_without_waiting",
+  "authorizesChange": false
+}

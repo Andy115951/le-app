@@ -10,6 +10,8 @@ import { getEarningsTimingPresentation, getEarningsViewCopy, getEarningsViewRang
 import { getSimilarMatchComponents } from "./lib/similar-display.mjs";
 import { canLoadSimilarDays, getSimilarDaysUnavailableMessage } from "./lib/calendar-similarity-display.mjs";
 import { WORKSPACE_IDS, getWorkspace, normalizeWorkspace, resolveWorkspaceHash } from "./lib/workspace-navigation.mjs";
+import { initVxnTrend } from "./lib/vxn-trend.mjs";
+import { initNdxDrawdown } from "./lib/ndx-drawdown.mjs";
 import {
   buildBeginnerReading,
   getBeginnerReadingView,
@@ -300,6 +302,8 @@ const NASDAQ_FOCUS_SYMBOLS = ["QQQ", "MAGS", "NVDA", "AAPL", "MU", "MSFT", "AMD"
 const NASDAQ_CORE_SYMBOLS = ["NVDA", "AAPL", "MU", "MSFT", "AMD", "AMZN", "TSLA", "GOOGL", "INTC", "META", "AVGO"];
 let deferredPwaInstallPrompt = null;
 let pageMinimapCleanup = null;
+let vxnTrend = null;
+let cloudInitRequest = 0;
 
 init();
 
@@ -314,6 +318,8 @@ async function init() {
   state.decisionLogs = saved.decisionLogs || [];
   initWorkspaces();
   bindEvents();
+  vxnTrend = initVxnTrend(document.getElementById("vxnTrend"));
+  initNdxDrawdown(document.getElementById("ndxDrawdown"));
   initPageMinimap();
   setupPwa();
   injectSectionIntros();
@@ -963,6 +969,7 @@ function bindEvents() {
   });
 
   els.refreshBtn.addEventListener("click", async function () {
+    void vxnTrend?.refresh();
     await refreshQuotes();
   });
 
@@ -999,13 +1006,16 @@ function bindEvents() {
   });
 
   els.logoutCloudBtn.addEventListener("click", async function () {
-    if (!state.cloud.client) return;
-    const result = await signOutCloud(state.cloud.client);
+    const { client, user } = state.cloud;
+    if (!client) return;
+    const result = await signOutCloud(client);
+    if (client !== state.cloud.client || (state.cloud.user && user?.id !== state.cloud.user.id)) return;
     if (result.error) {
       setCloudStatus("退出失败：" + result.error);
       return;
     }
     state.cloud.user = null;
+    void vxnTrend?.setAccount(client, null);
     setCloudStatus("已退出云端账号");
     updateCloudButtons();
   });
@@ -1370,12 +1380,15 @@ function updateCloudButtons() {
 }
 
 async function initCloud(config) {
+  const request = ++cloudInitRequest;
   if (state.cloud.unsubscribeAuth) {
     state.cloud.unsubscribeAuth();
     state.cloud.unsubscribeAuth = null;
   }
+  void vxnTrend?.setAccount(null, null);
 
   const result = await createCloudClient(config);
+  if (request !== cloudInitRequest) return;
   if (result.error || !result.client) {
     state.cloud.client = null;
     state.cloud.user = null;
@@ -1385,8 +1398,13 @@ async function initCloud(config) {
   }
 
   state.cloud.client = result.client;
+  state.cloud.user = null;
+  let authEvents = 0;
   state.cloud.unsubscribeAuth = onCloudAuthChange(result.client, async function (user) {
+    if (request !== cloudInitRequest) return;
+    ++authEvents;
     state.cloud.user = user;
+    void vxnTrend?.setAccount(result.client, user?.id ?? null);
     if (user) {
       setCloudStatus("已登录：" + (user.email || user.id));
       await pullFromCloud({ overrideLocal: false });
@@ -1396,11 +1414,14 @@ async function initCloud(config) {
     updateCloudButtons();
   });
 
+  const eventsBeforeCheck = authEvents;
   const userResult = await getCloudUser(result.client);
+  if (request !== cloudInitRequest || authEvents !== eventsBeforeCheck) return;
   if (userResult.error) {
     setCloudStatus("云端已连接，登录状态检查失败");
   } else {
     state.cloud.user = userResult.user;
+    void vxnTrend?.setAccount(result.client, userResult.user?.id ?? null);
     if (userResult.user) {
       setCloudStatus("已登录：" + (userResult.user.email || userResult.user.id));
       await pullFromCloud({ overrideLocal: false });

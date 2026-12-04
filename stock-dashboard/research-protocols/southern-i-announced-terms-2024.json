@@ -1,0 +1,39 @@
+{
+  "shareCode": "021000",
+  "from": "2024-04-02",
+  "through": "2024-12-31",
+  "scope": "Historical personal direct-sales model from the first verified numerical cap; not a daily dealing ledger",
+  "limits": [
+    { "effective": "2024-04-02", "published": "2024-04-02", "limitCents": 100000000, "source": "https://www.nffund.com/main/files/2024/04/01/609380324249.pdf" },
+    { "effective": "2024-04-08", "published": "2024-04-08", "limitCents": 10000000, "source": "https://www.nffund.com/main/files/2024/04/03/260814988532.pdf" },
+    { "effective": "2024-07-11", "published": "2024-07-11", "limitCents": 100000, "source": "https://www.nffund.com/main/files/2024/07/10/012214683744.pdf" },
+    { "effective": "2024-08-20", "published": "2024-08-20", "limitCents": 1000000, "source": "https://www.nffund.com/main/files/2024/08/19/560386473339.pdf" },
+    { "effective": "2024-10-28", "published": "2024-10-28", "limitCents": 20000000, "source": "https://www.nffund.com/main/files/2024/10/25/574595556838.pdf" }
+  ],
+  "minimums": [
+    { "effective": "2024-03-19", "published": "2024-03-19", "minOrderCents": 100, "source": "https://www.nffund.com/main/files/2024/03/18/437706103609.pdf" },
+    { "effective": "2024-04-23", "published": "2024-04-23", "minOrderCents": 1000, "source": "https://www.nffund.com/main/files/2024/04/22/685389305396.pdf" }
+  ],
+  "nasdaqCalendar": {
+    "source": "https://www.nasdaqtrader.com/content/technicalsupport/2024tradingcalendar.pdf",
+    "closedDates": ["2024-05-27", "2024-06-19", "2024-07-04", "2024-09-02", "2024-11-28", "2024-12-25"]
+  },
+  "mainlandCalendars": {
+    "sources": [
+      "https://www.sse.com.cn/disclosure/announcement/general/c/c_20231226_5733939.shtml",
+      "https://www.szse.cn/disclosure/notice/t20231226_605108.html"
+    ],
+    "closedRanges": [
+      ["2024-04-04", "2024-04-06"], ["2024-05-01", "2024-05-05"], ["2024-06-10", "2024-06-10"],
+      ["2024-09-15", "2024-09-17"], ["2024-10-01", "2024-10-07"]
+    ]
+  },
+  "fundCalendar": {
+    "source": "https://www.nffund.com/main/files/2023/12/27/592447049918.pdf",
+    "closedDates": ["2024-05-27", "2024-06-19", "2024-07-04", "2024-09-02", "2024-11-28", "2024-12-25"]
+  },
+  "evidenceSources": [
+    "https://static.cninfo.com.cn/finalpage/2025-03-31/1222964366.PDF",
+    "https://www.nffund.com/main/files/2024/11/06/845788697565.pdf"
+  ]
+}

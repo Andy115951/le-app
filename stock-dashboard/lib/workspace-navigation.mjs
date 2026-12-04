@@ -4,6 +4,7 @@ export const WORKSPACES = Object.freeze([
     label: "今日",
     sections: [
       { id: "marketOverview", label: "市场概览" },
+      { id: "ndxDrawdown", label: "纳指回撤" },
       { id: "actionQueue", label: "待处理事项" },
       { id: "marketEvents", label: "动态与新闻" },
       { id: "upcomingEarnings", label: "官方财报" }

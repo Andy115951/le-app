@@ -1,0 +1,39 @@
+{
+  "version": 1,
+  "id": "ndx-long-term-top-up-forward-v1",
+  "frozenAt": "2026-11-27T10:00:24.000Z",
+  "start": "2026-12-01",
+  "asset": "NASDAQ-100 only; FRED NASDAQ100 price-index closes",
+  "objective": "Maximize 60-month terminal wealth of the optional top-up sleeve; regular DCA and existing holdings unchanged",
+  "anchor": {
+    "through": "2026-11-25",
+    "sessions": 10307,
+    "marketSha256": "93d4d91a9d9d9379681efc3e56aa8a0c746ff318a3925ada7164cf0e308ae9a2"
+  },
+  "implementationSha256": "7496084d8e47123104311050a892ec0f648c684cc840c80e76182cb82dfc4827",
+  "calendar": {
+    "verifiedThrough": "2026-12-31",
+    "closedDates": [
+      "2026-11-26",
+      "2026-12-25"
+    ]
+  },
+  "settings": {
+    "budgetCents": 100000,
+    "reservePercent": 50,
+    "waitSessions": 63,
+    "minOrderCents": 1,
+    "purchaseFeeBps": 0,
+    "cashAnnualYieldPercent": 0
+  },
+  "horizons": [
+    12,
+    36,
+    60,
+    120
+  ],
+  "gate": {
+    "primaryMonths": 60,
+    "minEndValueEdgePercent": 0.5
+  }
+}

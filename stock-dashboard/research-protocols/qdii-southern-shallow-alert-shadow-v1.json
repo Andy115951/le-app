@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "id": "qdii-southern-shallow-alert-shadow-v1",
+  "frozenAt": "2026-11-30T12:12:53.633Z",
+  "start": "2026-12-01",
+  "firstUsTriggerDate": "2026-12-01",
+  "parentProtocolSha256": "4a6b3e81df6a93143111094aeb4f7a9299f21364b79e2519dfa917d90f341e7e",
+  "implementationSha256": "90bca1f06e8aab6206093541c7a11b7857cd66714c314217eedc9260a9fed606",
+  "entryThreshold": 7.5,
+  "releaseThreshold": 10,
+  "principalCents": 4000,
+  "tailPercent": 50,
+  "waitDealingDays": 22,
+  "settlementDays": 5,
+  "shiftPremiumBps": 10,
+  "authorizesChange": false
+}

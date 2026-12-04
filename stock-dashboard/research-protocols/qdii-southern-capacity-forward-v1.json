@@ -1,0 +1,28 @@
+{
+  "version": 1,
+  "id": "qdii-southern-capacity-forward-v1",
+  "scope": "Separate observational comparison of hypothetical funded Nasdaq extra cash; no live rules or orders",
+  "frozenAt": "2026-12-01T04:16:42.640Z",
+  "start": "2026-12-02",
+  "parentProtocolSha256": "4a6b3e81df6a93143111094aeb4f7a9299f21364b79e2519dfa917d90f341e7e",
+  "implementationSha256": "dcec05aa2f5a658d53c047c705a240586f46fc7b2a3df06d515f737452bc9952",
+  "paydays": [
+    2,
+    14,
+    28
+  ],
+  "lotCents": 80000,
+  "dropPercent": 2,
+  "capacityHoldPercent": 50,
+  "premiumBps": 10,
+  "markAfterSessions": 27,
+  "horizons": [
+    12,
+    36,
+    60,
+    120
+  ],
+  "primaryMonths": 60,
+  "minEdgePercent": 0.5,
+  "minDistinctSignalCloses": 5
+}

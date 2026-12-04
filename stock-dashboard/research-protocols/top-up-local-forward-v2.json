@@ -1,0 +1,25 @@
+{
+  "version": 2,
+  "id": "ndx-local-dip-forward-v2",
+  "frozenAt": "2026-11-27T10:40:28.788Z",
+  "start": "2026-12-01",
+  "scope": "Shadow study of Nasdaq-100 extra funds only; ordinary DCA and existing holdings unchanged",
+  "feedProtocolSha256": "68369a615de83f4b9827f2112cfe15ae37766249bb5202bbd376d90cd26408e1",
+  "implementationSha256": "5a2dd0050495c1ce86b0a87172ed2ca5e107e5cd9d7432d9cc38e33df29242a2",
+  "rule": {
+    "reservePercent": 50,
+    "discountPercent": 3,
+    "waitSessions": 22
+  },
+  "horizons": [
+    12,
+    36,
+    60,
+    120
+  ],
+  "gate": {
+    "primaryMonths": 60,
+    "minEndValueEdgePercent": 0.5,
+    "mustAlsoBeatFixedWait": true
+  }
+}

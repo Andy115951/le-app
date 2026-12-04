@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "id": "qdii-southern-post-drop-shadow-v1",
+  "frozenAt": "2026-11-28T08:23:08.268Z",
+  "start": "2026-12-01",
+  "scope": "Read-only challenger on the same verified Southern I dates and monthly principal; not independent market data",
+  "parentProtocolSha256": "4a6b3e81df6a93143111094aeb4f7a9299f21364b79e2519dfa917d90f341e7e",
+  "implementationSha256": "1ad5d071e049b94922825ddb54f2004666e602d288de4bbdef2ce77a02cd4887",
+  "dropPercent": 2,
+  "markAfterSessions": 27,
+  "horizons": [
+    12,
+    36,
+    60,
+    120
+  ],
+  "primaryMonths": 60,
+  "minRelativeEdgePercent": 0.5
+}

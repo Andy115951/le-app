@@ -42,6 +42,7 @@ node ../node_modules/vercel/dist/index.js dev
 
 - [产品路线图](./docs/ROADMAP.zh-CN.md)：当前产品方向、边界和优先级。
 - [新人解读](./docs/guides/beginner-reading.zh-CN.md)：面向新手的市场解读如何工作，以及它的边界。
+- [纳指 100 额外追加证据](./docs/public/TOP-UP-EVIDENCE.zh-CN.md)：当前对照基准、历史回测边界和改变规则所需的证据。
 - [NDX 来源核查归档](./docs/research-sources/ndx-source-check-2026-09-15.zh-CN.md)：一次官方来源可用性的带日期核查记录。
 
 ## 验证

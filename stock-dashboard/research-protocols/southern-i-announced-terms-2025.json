@@ -1,0 +1,52 @@
+{
+  "shareCode": "021000",
+  "from": "2025-01-02",
+  "through": "2025-12-31",
+  "scope": "Historical personal direct-sales model using issuer notices indexed in the 2025 annual report; not a daily dealing ledger",
+  "precedingClosures": [
+    {
+      "date": "2025-01-01",
+      "sources": [
+        "https://www.nasdaqtrader.com/TraderNews.aspx?id=ETA2024-84",
+        "https://www.sse.com.cn/disclosure/announcement/general/c/c_20241223_10767108.shtml",
+        "https://www.sse.org.cn/www/disclosure/notice/general/t20241223_611283.html"
+      ]
+    }
+  ],
+  "limits": [
+    { "effective": "2025-01-02", "published": "2025-01-02", "limitCents": 5000000, "source": "https://www.nffund.com/main/files/2024/12/31/482321094815.pdf" },
+    { "effective": "2025-01-08", "published": "2025-01-08", "limitCents": 1000000, "source": "https://www.nffund.com/main/files/2025/01/07/400262999127.pdf" },
+    { "effective": "2025-01-13", "published": "2025-01-13", "limitCents": 100000, "source": "https://www.nffund.com/main/files/2025/01/10/033626380323.pdf" },
+    { "effective": "2025-04-25", "published": "2025-04-25", "limitCents": 5000000, "source": "https://www.nffund.com/main/files/2025/04/24/835396738303.pdf" },
+    { "effective": "2025-06-18", "published": "2025-06-18", "limitCents": 20000000, "source": "https://www.nffund.com/main/files/2025/06/17/480896256029.pdf" },
+    { "effective": "2025-08-18", "published": "2025-08-16", "limitCents": 200000000, "source": "https://www.nffund.com/main/files/2025/08/15/607961734003.pdf" },
+    { "effective": "2025-09-27", "published": "2025-09-27", "limitCents": 50000000, "source": "https://www.nffund.com/main/files/2025/09/26/759406326760.pdf" },
+    { "effective": "2025-10-20", "published": "2025-10-20", "limitCents": 10000000, "source": "https://pdf.dfcfw.com/pdf/H2_AN202510201765441150_1.pdf" },
+    { "effective": "2025-11-20", "published": "2025-11-20", "limitCents": 2000000, "source": "https://www.nffund.com/main/files/2025/11/19/369909084677.pdf" },
+    { "effective": "2025-12-08", "published": "2025-12-05", "limitCents": 200000, "source": "https://www.nffund.com/main/files/2025/12/05/288423796284.pdf" }
+  ],
+  "nasdaqCalendar": {
+    "source": "https://www.nasdaqtrader.com/content/technicalsupport/2025tradingcalendar.pdf",
+    "closedDates": ["2025-01-09", "2025-01-20", "2025-02-17", "2025-04-18", "2025-05-26", "2025-06-19", "2025-07-04", "2025-09-01", "2025-11-27", "2025-12-25"]
+  },
+  "mainlandCalendars": {
+    "sources": [
+      "https://www.sse.com.cn/disclosure/announcement/general/c/c_20241223_10767108.shtml",
+      "https://www.szse.cn/disclosure/notice/t20241223_611283.html"
+    ],
+    "closedRanges": [
+      ["2025-01-28", "2025-02-04"], ["2025-04-04", "2025-04-06"], ["2025-05-01", "2025-05-05"],
+      ["2025-05-31", "2025-06-02"], ["2025-10-01", "2025-10-08"]
+    ]
+  },
+  "fundCalendar": {
+    "source": "https://www.nffund.com/main/files/2024/12/25/147443446304.pdf",
+    "closedDates": ["2025-01-09", "2025-01-20", "2025-02-17", "2025-04-18", "2025-05-26", "2025-06-19", "2025-07-04", "2025-09-01", "2025-11-27", "2025-12-25"]
+  },
+  "evidenceSources": [
+    "https://www.nffund.com/main/files/2026/03/30/798879327580.pdf",
+    "https://www.nffund.com/main/files/2025/10/30/172843870012.pdf",
+    "https://www.nffund.com/main/files/2025/01/06/440474049349.pdf",
+    "https://www.nasdaq.com/press-release/nasdaq-announces-closure-its-us-markets-honor-national-day-mourning-former-president"
+  ]
+}

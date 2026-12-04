@@ -18,7 +18,10 @@ export const APP_SHELL = [
   "./lib/calendar-similarity-display.mjs",
   "./lib/earnings-display.mjs",
   "./lib/glossary.mjs",
+  "./lib/ndx-drawdown.mjs",
+  "./lib/ndx-top-up.mjs",
   "./lib/similar-display.mjs",
+  "./lib/vxn-trend.mjs",
   "./lib/workspace-navigation.mjs",
   "./assets/nasdaq-intelligence-icon.svg",
   "./manifest.webmanifest"

@@ -16,6 +16,7 @@ test("workspace normalization accepts only known workspace ids", function () {
 
 test("legacy section hashes open the matching workspace without losing the target", function () {
   assert.deepEqual(resolveWorkspaceHash("#beginnerReadingHome"), { workspaceId: "today", sectionId: "beginnerReadingHome" });
+  assert.deepEqual(resolveWorkspaceHash("#ndxDrawdown"), { workspaceId: "today", sectionId: "ndxDrawdown" });
   assert.deepEqual(resolveWorkspaceHash("#marketCalendar"), { workspaceId: "calendar", sectionId: "marketCalendar" });
   assert.deepEqual(resolveWorkspaceHash("#decisionLog"), { workspaceId: "portfolio", sectionId: "decisionLog" });
   assert.deepEqual(resolveWorkspaceHash("#research"), { workspaceId: "research", sectionId: "" });

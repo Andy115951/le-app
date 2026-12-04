@@ -1,0 +1,42 @@
+{
+  "version": 1,
+  "id": "qdii-southern-shallow-one-shadow-v1",
+  "frozenAt": "2026-11-28T13:54:23.338Z",
+  "start": "2026-12-01",
+  "scope": "Research-only 1% candidate chosen after historical exploration, evaluated on the same verified Southern I archive; no orders or automatic adoption",
+  "parentProtocolSha256": "4a6b3e81df6a93143111094aeb4f7a9299f21364b79e2519dfa917d90f341e7e",
+  "depthProtocolSha256": "7575896755b683d53e222d05dafb9ed666b71ffdc76636d4fc44be7e93947600",
+  "implementationSha256": "101dc46e7701a5a5fbb44078b291a2da4ce29a6a0286285ea9f25f84fda210c2",
+  "paydays": [
+    1,
+    14,
+    28
+  ],
+  "horizons": [
+    12,
+    36,
+    60,
+    120
+  ],
+  "fixedControls": [
+    0,
+    1,
+    2,
+    3,
+    22
+  ],
+  "rotations": [
+    1,
+    3,
+    5,
+    7,
+    11
+  ],
+  "drawdownPercent": 1,
+  "lookback": 252,
+  "tailWait": 22,
+  "markDelay": 27,
+  "primaryMonths": 60,
+  "minEdgePercent": 0.5,
+  "minimumDelayedTriggerQuarters": 5
+}

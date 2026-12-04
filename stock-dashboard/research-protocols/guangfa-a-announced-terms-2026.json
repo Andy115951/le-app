@@ -1,0 +1,14 @@
+{
+  "shareCode": "270042",
+  "from": "2026-07-21",
+  "through": "2026-11-25",
+  "scope": "Selected effective-date public notices; historical capacity scenario, not a verified dealing calendar",
+  "limits": [
+    { "effective": "2026-07-21", "published": "2026-07-20", "limitCents": 500, "source": "https://hongdianfund.com/FundAnnouncement/Detail/006479/0000000000001r81bc" },
+    { "effective": "2026-09-11", "published": "2026-09-10", "limitCents": 200, "source": "https://hongdianfund.com/FundAnnouncement/Detail/270042/0000000000001rz0nu" },
+    { "effective": "2026-09-21", "published": "2026-09-18", "limitCents": 0, "source": "https://hongdianfund.com/FundAnnouncement/Detail/006479/0000000000001s2kau" },
+    { "effective": "2026-10-13", "published": "2026-10-13", "limitCents": 1000, "source": "https://www.hongdianfund.com/FundAnnouncement/Detail/270042/0000000000001sbvbs" },
+    { "effective": "2026-10-15", "published": "2026-10-14", "limitCents": 0, "source": "https://money.finance.sina.com.cn/fund/go.php/vAkFundInfo_JJFHXX/q/5583191.phtml" }
+  ],
+  "corroboration": "https://www.gffunds.com.cn/jjgg/zdsj/202611/P020261126307969866311.pdf"
+}

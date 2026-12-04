@@ -1,0 +1,22 @@
+{
+  "id": "qdii-nasdaq100-forward-shadow-v1",
+  "shareCode": "160213",
+  "frozenAt": "2026-11-27T11:25:13.430Z",
+  "start": "2026-12-01",
+  "scope": "Modeled RMB Nasdaq-100 extra contributions only, not an account, recommendation or trade",
+  "feedProtocolSha256": "68369a615de83f4b9827f2112cfe15ae37766249bb5202bbd376d90cd26408e1",
+  "implementationSha256": "e16c32eae7b0b56173cb13f74a1a2943503cdef4adc858b73a186166a5e0dff7",
+  "budgetCents": 4000,
+  "purchaseFeeBps": 12,
+  "reservePercent": 50,
+  "dipPercent": 3,
+  "waitSessions": 22,
+  "horizons": [
+    12,
+    36,
+    60,
+    120
+  ],
+  "primaryMonths": 60,
+  "minRelativeEdgePercent": 0.5
+}
