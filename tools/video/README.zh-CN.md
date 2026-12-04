@@ -16,7 +16,11 @@ npm run studio
 | --- | --- | --- | --- |
 | 简账 | [src/ledger](./src/ledger) | `npm run render:ledger` | `out/ledger-intro.mp4` |
 | 留一句 | [src/diary](./src/diary) | `npm run render:diary` | `out/diary-intro.mp4` |
+| 上海地铁通勤 | [src/metro](./src/metro) | `npm run render:metro` | `out/metro-intro.mp4` |
+| 上海地铁通勤有声版 | [src/metro](./src/metro) | `npm run render:metro:sound` | `out/metro-intro-sound.mp4` |
 
-两支片子在 [Root.tsx](./src/Root.tsx) 中注册。各产品的公开素材分别放在 `public/` 的子目录中。「留一句」的图标取自[应用公开素材](../../diary-inbox/assets/desktop-icon.png)。
+各视频在 [Root.tsx](./src/Root.tsx) 中注册。各产品的公开素材分别放在 `public/` 的子目录中。「留一句」的图标取自[应用公开素材](../../diary-inbox/assets/desktop-icon.png)。「上海地铁通勤」复用了海报中用 AI 生成的原创列车配图。
 
 视频使用虚构内容和公开素材。`out/` 和 `node_modules/` 由 Git 忽略。
+
+地铁有声版使用 [Qwen3-TTS CustomVoice](https://github.com/QwenLM/Qwen3-TTS#custom-voice-generate) 在本机生成聊天口吻的普通话旁白，配上原创纯音乐和合成的列车进站声。三条音轨位于 [public/metro](./public/metro)。

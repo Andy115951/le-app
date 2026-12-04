@@ -8,6 +8,8 @@
     "render": "npm run render:ledger --",
     "render:ledger": "remotion render src/index.ts LedgerIntro out/ledger-intro.mp4",
     "render:diary": "remotion render src/index.ts DiaryIntro out/diary-intro.mp4",
+    "render:metro": "remotion render src/index.ts MetroIntro out/metro-intro.mp4",
+    "render:metro:sound": "remotion render src/index.ts MetroIntroSound out/metro-intro-sound.mp4",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
