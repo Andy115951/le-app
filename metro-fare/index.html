@@ -1,0 +1,292 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="description" content="输入上海地铁单程票价，比较次卡和刷卡、扫码费用。按月查看哪天买、买哪档、预计花多少钱。">
+    <title>上海地铁通勤</title>
+    <link rel="stylesheet" href="styles.css">
+    <script src="calendar.js" defer></script>
+    <script src="fare.js" defer></script>
+    <script src="plan.js" defer></script>
+    <script src="app.js" defer></script>
+  </head>
+  <body>
+    <main class="site-width">
+      <header class="masthead">
+        <h1>上海地铁通勤</h1>
+        <p>2026 年 12 月至 2027 年 11 月</p>
+      </header>
+
+      <noscript><p class="notice">请启用 JavaScript 后查看通勤计划。</p></noscript>
+
+      <div class="workspace-overview">
+        <section class="worksheet" aria-labelledby="settings-title">
+          <div class="settings-heading">
+            <h2 id="settings-title">通勤设置</h2>
+            <a href="https://metroplatform.tenchii.com/web/fare-query/h5/index" target="_blank" rel="noopener" aria-label="查站间票价（上海地铁官方，新窗口）">查站间票价 <span aria-hidden="true">↗</span></a>
+          </div>
+          <form id="fare-form" class="fare-controls" novalidate>
+            <div class="field main-fare-field">
+              <div class="label-line">
+                <label for="morning-fare" id="morning-fare-label">单程票价</label>
+              </div>
+              <div class="number-field">
+                <input id="morning-fare" type="number" min="0.01" max="999" step="0.01" inputmode="decimal" value="8" required aria-describedby="fare-note morning-fare-error">
+                <span aria-hidden="true">元</span>
+              </div>
+              <p class="error" id="morning-fare-error" hidden></p>
+            </div>
+            <div class="field" id="evening-fare-field" hidden>
+              <div class="label-line">
+                <label for="evening-fare">晚上单程票价</label>
+              </div>
+              <div class="number-field">
+                <input id="evening-fare" type="number" min="0.01" max="999" step="0.01" inputmode="decimal" value="8" required disabled aria-describedby="fare-note evening-fare-error">
+                <span aria-hidden="true">元</span>
+              </div>
+              <p class="error" id="evening-fare-error" hidden></p>
+            </div>
+            <label class="fare-toggle">
+              <input id="separate-fares" type="checkbox" aria-controls="evening-fare-field">
+              早晚票价不同
+            </label>
+            <p class="hint fare-note" id="fare-note">¥8 为示例票价。默认按工作日往返，改票价后自动重算。</p>
+          </form>
+
+          <div class="plan-objective">
+            <label for="plan-objective">购票目标</label>
+            <select id="plan-objective" aria-describedby="plan-objective-note">
+              <option value="monthly">每月最省</option>
+              <option value="annual">全年最省</option>
+            </select>
+            <p id="plan-objective-note" class="hint">优先省当月，同价再比较下个月。</p>
+          </div>
+
+          <details class="planning-settings">
+            <summary>规划起点与已购次卡</summary>
+            <form id="plan-form" class="planning-form" novalidate>
+              <label>从哪天开始规划
+                <input id="plan-start" type="date" min="2026-12-01" max="2027-11-30" value="2026-12-01" required>
+              </label>
+              <label>起始月同一卡或码已累计的地铁票款（元）
+                <input id="previous-spend" type="number" min="0" max="9999" step="0.01" inputmode="decimal" value="0" required>
+              </label>
+              <label>上次买的次卡
+                <select id="previous-pass">
+                  <option value="">没有要带入的次卡</option>
+                  <option value="35">35 次票</option>
+                  <option value="45">45 次票</option>
+                  <option value="60">60 次票</option>
+                  <option value="90">90 次票</option>
+                </select>
+              </label>
+              <fieldset id="previous-fields" hidden disabled>
+                <legend>已购次卡</legend>
+                <label>上次购票日期
+                  <input id="previous-purchase" type="date" min="2026-11-26" required>
+                </label>
+                <label>实际激活日期（可选）
+                  <input id="previous-activation" type="date" min="2026-12-01">
+                </label>
+                <label>开始规划时剩余次数
+                  <input id="previous-remaining" type="number" min="0" max="90" step="1" inputmode="numeric" required>
+                </label>
+                <p class="hint">购票后 7 个自然日内须手动激活。留空按购票当天估算，12 月 1 日前购买的票按 12 月 1 日算。</p>
+              </fieldset>
+              <p id="plan-error" class="error" role="status" hidden></p>
+              <p id="previous-note" class="hint" hidden></p>
+            </form>
+          </details>
+        </section>
+
+        <section class="overview" aria-label="购票计划摘要">
+          <div class="month-focus">
+            <div class="focus-heading">
+              <h2 id="focus-month">12 月购票安排</h2>
+              <p id="focus-rides">—</p>
+            </div>
+            <div class="focus-main">
+              <div>
+                <p class="focus-label">本月预计支出</p>
+                <p id="focus-cost" class="focus-cost">—</p>
+              </div>
+              <div class="focus-action">
+                <p id="focus-plan" class="focus-plan">正在计算购票安排…</p>
+                <p id="focus-extra"></p>
+              </div>
+            </div>
+            <button id="focus-calendar" class="focus-calendar" type="button" disabled><span>查看 12 月日历</span><span aria-hidden="true">→</span></button>
+          </div>
+
+          <dl class="annual-summary" aria-label="计划期合计" id="annual-summary">
+            <div class="annual-primary"><dt>计划期预计支出</dt><dd id="year-cost">—</dd></div>
+            <div><dt>比全程刷卡 / 扫码省</dt><dd id="year-saved">—</dd></div>
+            <div><dt>预计乘车</dt><dd id="year-rides">—</dd></div>
+            <div><dt>规划期工作日</dt><dd id="year-days">—</dd></div>
+          </dl>
+          <p id="plan-status" class="known-spending hint" role="status" hidden>正在计算购票计划…</p>
+          <p id="known-spending" class="known-spending hint" hidden></p>
+          <details id="year-calculation" class="day-settings year-calculation" hidden>
+            <summary>全年费用明细</summary>
+            <dl id="year-calculation-lines" class="calculation-lines"></dl>
+            <p id="year-objective-note" class="hint"></p>
+          </details>
+        </section>
+      </div>
+
+      <section class="comparison" aria-labelledby="board-title" id="board" hidden>
+        <div class="section-heading">
+          <h2 id="board-title">逐月计划</h2>
+          <div class="board-actions">
+            <button type="button" class="text-button edit-fare" id="edit-fare">改票价</button>
+            <div class="board-views" role="group" aria-label="查看方式">
+              <button id="show-board" type="button" aria-pressed="true" aria-controls="month-board">列表</button>
+              <button id="show-calendar" type="button" aria-pressed="false" aria-controls="calendar-view">日历</button>
+            </div>
+          </div>
+        </div>
+        <table class="month-table" id="month-board" role="table">
+          <colgroup><col class="month-column"><col class="rides-column"><col><col class="cost-column"></colgroup>
+          <thead role="rowgroup">
+            <tr role="row"><th scope="col">月份</th><th scope="col">通勤量</th><th scope="col">购票安排</th><th scope="col">预计支出</th></tr>
+          </thead>
+          <tbody id="months" role="rowgroup">
+            <tr id="month-detail" class="month-detail" role="row" hidden>
+              <td colspan="4" role="cell">
+                <section class="month-panel" aria-labelledby="month-title">
+                  <h3 id="month-title"></h3>
+                  <div id="month-prices" hidden>
+                    <div class="month-receipt">
+                      <h4 id="month-result-label">本月预计支出</h4>
+                      <p id="month-result" role="status" aria-labelledby="month-result-label"></p>
+                      <dl id="month-payment-lines" class="month-payment-lines"></dl>
+                    </div>
+                    <ul id="month-actions" class="month-actions"></ul>
+                    <details id="month-calculation" class="day-settings month-calculation">
+                      <summary>本月费用明细</summary>
+                      <h4>乘车次数</h4>
+                      <dl id="month-ride-lines" class="calculation-lines"></dl>
+                      <div id="month-scan-summary" hidden>
+                        <h4>刷卡 / 扫码计费</h4>
+                        <dl id="month-calculation-lines" class="calculation-lines"></dl>
+                        <p id="month-discount-progress" class="discount-note"></p>
+                        <details id="scan-detail" class="scan-detail" hidden>
+                          <summary id="scan-title">逐笔刷卡 / 扫码</summary>
+                          <ul id="scan-days" class="month-actions"></ul>
+                        </details>
+                      </div>
+                    </details>
+                    <details id="month-comparison" class="day-settings">
+                      <summary>本月单独购票比价</summary>
+                      <p class="hint">仅按本月行程比价，不计入已有次卡的余次。</p>
+                      <table class="option-table" aria-label="本月独立购票费用对比">
+                        <thead><tr><th scope="col">购票方式</th><th scope="col">月支出</th></tr></thead>
+                        <tbody id="options"></tbody>
+                      </table>
+                    </details>
+                  </div>
+                  <details id="month-calendar" class="day-settings">
+                    <summary>查看通勤日历</summary>
+                    <div id="calendar-key" class="hint calendar-key">
+                      <p>点日期改行程或查看当天费用。</p>
+                      <p class="calendar-legend"><span><b>买</b> 买次卡</span><span><b>扣</b> 扣次数</span><span><b>¥</b> 刷卡 / 扫码</span></p>
+                    </div>
+                    <p id="calendar-unavailable" class="hint calendar-key" hidden>本月在规划起点之前。</p>
+                    <table class="commute-calendar" aria-label="通勤月历">
+                      <thead>
+                        <tr>
+                          <th scope="col" aria-label="星期一">一</th><th scope="col" aria-label="星期二">二</th>
+                          <th scope="col" aria-label="星期三">三</th><th scope="col" aria-label="星期四">四</th>
+                          <th scope="col" aria-label="星期五">五</th><th scope="col" aria-label="星期六">六</th>
+                          <th scope="col" aria-label="星期日">日</th>
+                        </tr>
+                      </thead>
+                      <tbody id="calendar-days"></tbody>
+                    </table>
+                  </details>
+                  <details id="month-edit" class="day-settings">
+                    <summary>调整本月通勤量</summary>
+                    <form id="month-form" novalidate>
+                      <div class="field">
+                        <div class="label-line">
+                          <label for="rides" id="count-label">预计乘车次数</label>
+                          <button type="button" class="text-button" id="count-mode">按往返天数填</button>
+                        </div>
+                        <div id="rides-field">
+                          <div class="number-field">
+                            <input id="rides" type="number" min="0" max="1000" step="1" inputmode="numeric" required aria-describedby="rides-error">
+                            <span aria-hidden="true">次</span>
+                          </div>
+                          <p class="error" id="rides-error" hidden></p>
+                        </div>
+                        <div id="days-field" hidden>
+                          <div class="number-field">
+                            <input id="days" type="number" min="0" max="31" step="1" inputmode="numeric" required disabled aria-describedby="days-note days-error">
+                            <span aria-hidden="true">天</span>
+                          </div>
+                          <p class="hint" id="days-note">按每天往返 2 次计算。</p>
+                          <p class="error" id="days-error" hidden></p>
+                        </div>
+                      </div>
+                      <button type="button" class="text-button" id="month-reset" hidden>恢复本月默认行程</button>
+                    </form>
+                  </details>
+                </section>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+        <div id="calendar-view" hidden>
+          <div class="calendar-navigation">
+            <button id="previous-month" type="button" aria-label="上一个月">‹</button>
+            <select id="calendar-month" aria-label="选择月份"></select>
+            <button id="next-month" type="button" aria-label="下一个月">›</button>
+          </div>
+          <div id="calendar-content"></div>
+        </div>
+        <p class="board-note">月支出按实际购票或扫码日期记账。次卡余次在有效期内接续使用。</p>
+      </section>
+
+      <template id="month-row">
+        <tr class="month-row" role="row">
+          <th scope="row" role="rowheader"><button class="month-button" type="button" aria-expanded="false" aria-controls="month-detail"></button></th>
+          <td class="month-volume" role="cell"><span class="workday-count"></span><span class="ride-count"></span></td>
+          <td class="month-action" role="cell"><span class="month-plan"></span><span class="month-extra"></span></td>
+          <td class="month-cost" role="cell"></td>
+        </tr>
+      </template>
+
+      <details class="rules">
+        <summary>计算规则与数据来源</summary>
+        <ul>
+          <li>日历工作日按国务院办公厅公布的放假调休安排计算。请假、出差或周末额外乘车，可以在对应月份调整预计乘车次数。</li>
+          <li>使用同一张符合条件的卡或同一乘车码，早晚票款按自然月合并累计。达到 ¥90 的那趟按原价，从下一趟起九折，次月重新累计。计次票费用和乘次独立计算。</li>
+          <li>购票后 7 个自然日内须手动激活。计次票有效至激活后第 30 个自然日的运营结束。新票按首次用到时购买和激活，手上的次卡用完或过期后再续购。</li>
+          <li>仅比较适用普通轨道交通计次票的完整行程，不计退票、一日票、三日票和公交换乘优惠。磁浮线、金山铁路、市域机场线及之后开通的市域线按各自规则计价。</li>
+          <li>计划期支出只计起始日之后安排的付款，已经支付的票款会另外显示。按总次数估算后，可以在月明细中调整请假和额外出行的具体日期。</li>
+        </ul>
+        <p class="source-line">
+          <a href="https://chinajob.mohrss.gov.cn/h5/c/2026-11-09/635850.shtml" target="_blank" rel="noopener">国务院 2027 年放假调休安排 ↗</a>
+          <a href="https://www.gov.cn/gongbao/2025/issue_12406/material/gwygb202532.pdf" target="_blank" rel="noopener">国务院 2026 年放假调休安排 ↗</a>
+          <a href="https://cmp.whlyj.sh.gov.cn/CMP/news_view.ac?id=cfc0e0dc94c54753b93fccb733bccc5a" target="_blank" rel="noopener">上海地铁新票价及优惠公告 ↗</a>
+          <a href="https://service.shmetro.com/wzsywt/5744.htm" target="_blank" rel="noopener">上海地铁计次票使用细则 ↗</a>
+        </p>
+      </details>
+    </main>
+    <dialog class="calendar-day-detail" id="calendar-day-detail" aria-labelledby="calendar-date">
+      <div class="calendar-day-heading">
+        <h2 id="calendar-date"></h2>
+        <form method="dialog"><button class="dialog-close" type="submit" autofocus aria-label="关闭日期详情">关闭</button></form>
+      </div>
+      <p id="calendar-cost" role="status"></p>
+      <ul id="calendar-trips" class="month-actions"></ul>
+      <div id="calendar-ride-options" role="group" aria-label="当天通勤行程">
+        <button type="button" data-rides="1,1" aria-pressed="false">往返</button>
+        <button type="button" data-rides="1,0" aria-pressed="false">只坐早上</button>
+        <button type="button" data-rides="0,1" aria-pressed="false">只坐晚上</button>
+        <button type="button" data-rides="0,0" aria-pressed="false">休息</button>
+      </div>
+    </dialog>
+  </body>
+</html>
