@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f8f8f3">
+  <link rel="stylesheet" href="./capture.css">
+  <title>拾念 · 手机随记</title>
+  <script type="module" src="./capture.js"></script>
+</head>
+<body>
+  <main>
+    <header><h1>手机随记</h1><p>离线也能记，连上电脑后会自动同步。</p></header>
+    <form id="capture">
+      <label for="text">写一段随记</label>
+      <textarea id="text" rows="5" required maxlength="100000"></textarea>
+      <div class="actions"><button type="submit" id="save">保存随记</button></div>
+      <p id="feedback" role="status"></p>
+    </form>
+    <section aria-labelledby="sync-heading">
+      <div class="heading"><h2 id="sync-heading">同步记录</h2><button type="button" id="sync">立即同步</button></div>
+      <p id="connection" role="status"></p>
+      <ul id="notes"></ul>
+    </section>
+  </main>
+</body>
+</html>

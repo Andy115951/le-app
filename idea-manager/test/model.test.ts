@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { parseSharedLink } from '../src/sharedLink.ts'
+import { canvasCardWidth, canvasLinkControl } from '../src/canvas.ts'
 import {
-  appendReflection, createEntry, editIdea, emptyLibrary, exportBackup, findResources, markReviewed,
+  appendReflection, createEntry, editIdea, emptyLibrary, entryTitle, exportBackup, findLibraryEntries, markReviewed,
   ideaReviewWeight, parseBackup, platformFor, recentEntries, recordProgress, reviewEntries, setReference, type Idea, type Library,
 } from '../src/model.ts'
 
@@ -13,6 +15,14 @@ const link = createEntry({ type: 'link', content: 'https://example.com/reference
 const note = createEntry({ type: 'note', content: 'Collect seeds before winter.', title: 'Fictional handbooks', originalDate: '2021-01-12' }, 'note-a', day(4))
 const library: Library = { ...emptyLibrary, entries: [first, second, link, note] }
 
+test('the line control avoids a card that covers its midpoint', () => {
+  const blocking = { x: 380, y: 70 }
+  const { point, overlaps } = canvasLinkControl({ x: 100, y: 130 }, { x: 900, y: 130 }, [blocking])
+  assert.equal(overlaps, false)
+  assert.equal(point.y, 130)
+  assert.ok(point.x < blocking.x || point.x > blocking.x + canvasCardWidth)
+})
+
 test('capture keeps timestamps and independent entries, and recognizes exact platform hosts', () => {
   assert.deepEqual(recentEntries(library.entries).map(({ id }) => id), ['note-a', 'link-a', 'idea-b', 'idea-a'])
   assert.equal(first.type === 'idea' && first.status, 'clarify')
@@ -22,8 +32,15 @@ test('capture keeps timestamps and independent entries, and recognizes exact pla
   assert.equal(platformFor('https://x.com.example.com/'), 'web')
   assert.throws(() => platformFor('javascript:void(0)'))
   assert.throws(() => createEntry({ type: 'note', content: 'Sample reading note', originalDate: '2021-02-29' }))
-  assert.deepEqual(findResources(library.entries, { query: 'catalog reference', type: 'link', source: 'web' }), [link])
-  assert.deepEqual(findResources(library.entries, { query: 'winter', type: 'note', source: 'book:Fictional handbooks' }), [note])
+  assert.deepEqual(findLibraryEntries(library.entries, { query: 'catalog reference', type: 'link', source: 'web' }), [link])
+  assert.deepEqual(findLibraryEntries(library.entries, { query: 'winter', type: 'note', source: 'book:Fictional handbooks' }), [note])
+})
+
+test('an untitled reading excerpt has a readable card title', () => {
+  const content = '| Place | Observation |\n|--|--|\n| Brook | Shade |'
+  const excerpt = createEntry({ type: 'note', content }, 'excerpt', day(3))
+  assert.equal(entryTitle(excerpt), 'Place · Observation')
+  assert.equal(excerpt.type === 'note' && excerpt.excerpt, content)
 })
 
 test('changing the weekly focus validates the previous choice and moves it atomically', () => {
@@ -112,4 +129,32 @@ test('version 1 backups accept old ideas and validate new progress', () => {
   const invalid = JSON.parse(exportBackup(state))
   invalid.entries[0].progress.advancedAt = 'not a date'
   assert.throws(() => parseBackup(JSON.stringify(invalid)))
+})
+test('shared text extracts one HTTP link and its title without guessing among multiple links', () => {
+  assert.deepEqual(parseSharedLink('【周末散步指南】\nhttps://mp.weixin.qq.com/s/example'), {
+    url: 'https://mp.weixin.qq.com/s/example', title: '周末散步指南',
+  })
+  assert.deepEqual(parseSharedLink('https://x.com/example/status/123 城市观察'), {
+    url: 'https://x.com/example/status/123', title: '城市观察',
+  })
+  assert.deepEqual(parseSharedLink('https://example.org/article?part=2'), {
+    url: 'https://example.org/article?part=2', title: '',
+  })
+  assert.equal(parseSharedLink('https://example.org/a https://example.org/b'), undefined)
+  assert.equal(parseSharedLink('https://'), undefined)
+})
+
+test('pasting structured or long notes with one URL does not turn them into a shared link', () => {
+  assert.deepEqual(parseSharedLink('路线笔记\n\nhttps://example.org/article'), {
+    url: 'https://example.org/article', title: '路线笔记',
+  })
+  for (const content of [
+    '路线观察\n| 地点 | 链接 |\n|--|--|\n| 河边 | https://example.org/article |',
+    '地点 | 链接 | |--|--| | 河边 | https://example.org/article',
+    '几个观察\n- 傍晚有树荫\n- https://example.org/article',
+    '```text\nhttps://example.org/article\n```',
+    '第一条观察\n第二条观察\nhttps://example.org/article',
+    '可查 https://example.org/article 补充来由',
+    '随记'.repeat(81) + '\nhttps://example.org/article',
+  ]) assert.equal(parseSharedLink(content), undefined, content)
 })

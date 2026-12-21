@@ -1,70 +1,55 @@
-import { emptyLibrary, parseBackup, type Library } from './model'
+import { emptyLibrary, type Library } from './model'
+import type { Command } from './operations'
 
-const storeName = 'library'
-const recordKey = 'current'
-let connection: Promise<IDBDatabase> | undefined
+export interface Snapshot { library: Library; revision: number }
+export type Settings = { read: boolean; write: boolean; aiPaired: boolean; mobilePaired: boolean; mobileOrigin?: string; token?: string }
+export type BackupCounts = {
+  entries: number; references: number; ideaRelations: number; reflections: number
+  resourceRelations: number; canvasGroups: number
+}
 
-function openLibrary(): Promise<IDBDatabase> {
-  if (connection) return connection
+async function api<T>(path: string, body?: unknown): Promise<T> {
+  const response = await fetch('/api/v1/' + path, {
+    headers: { 'X-Idea-Local': '1', ...(body === undefined ? {} : { 'Content-Type': 'application/json' }) },
+    method: body === undefined ? 'GET' : 'POST',
+    body: body === undefined ? undefined : JSON.stringify(body),
+    cache: 'no-store',
+  })
+  if (response.status === 204) return undefined as T
+  if (!response.headers.get('content-type')?.startsWith('application/json')) throw new Error('请启动拾念本机服务后再打开。')
+  const result = await response.json()
+  if (!response.ok) throw new Error(result.error || '操作失败，请重试。')
+  return result as T
+}
 
-  connection = new Promise<IDBDatabase>((resolve, reject) => {
+export const readLibrary = (knownRevision?: number) =>
+  api<Snapshot | undefined>(knownRevision === undefined ? 'snapshot' : 'snapshot?after=' + knownRevision)
+export const readBackup = () => api<{ text: string; revision: number }>('backup')
+export const checkBackup = (text: string) => api<BackupCounts>('backup/check', { text })
+export const readSettings = () => api<Settings>('settings')
+export const saveAiSettings = (read: boolean, write: boolean, rotate: boolean) =>
+  api<Settings>('settings/ai', { read, write, rotate })
+export const saveMobileSettings = (enabled: boolean) => api<Settings>('settings/mobile', { enabled })
+
+export function writeLibrary(command: Command, revision: number) {
+  return api<Snapshot & { id?: string }>('commands', { command, revision })
+}
+
+export async function restoreBackup(text: string, revision: number): Promise<Snapshot> {
+  const { approval } = await api<{ approval: string }>('backup/approve', { text, revision, confirm: true })
+  return api<Snapshot>('backup/restore', { text, revision, approval })
+}
+
+export function readLegacyLibrary(): Promise<Library> {
+  return new Promise((resolve, reject) => {
     const request = indexedDB.open('personal-idea-manager', 1)
-    request.onupgradeneeded = () => request.result.createObjectStore(storeName)
-    request.onerror = () => reject(new Error('无法打开本地资料库，请检查浏览器的存储设置。'))
+    request.onupgradeneeded = () => request.result.createObjectStore('library')
+    request.onerror = () => reject(new Error('无法读取浏览器版资料库。'))
     request.onsuccess = () => {
-      const db = request.result
-      db.onversionchange = () => {
-        db.close()
-        connection = undefined
-      }
-      resolve(db)
+      const database = request.result
+      const read = database.transaction('library').objectStore('library').get('current')
+      read.onsuccess = () => { database.close(); resolve(read.result ?? emptyLibrary) }
+      read.onerror = () => { database.close(); reject(new Error('无法读取浏览器版资料库。')) }
     }
-  }).catch((error: unknown) => {
-    connection = undefined
-    throw error
-  })
-
-  return connection
-}
-
-export async function readLibrary(): Promise<Library> {
-  const db = await openLibrary()
-  return new Promise((resolve, reject) => {
-    const request = db.transaction(storeName).objectStore(storeName).get(recordKey)
-    request.onsuccess = () => resolve(request.result ?? emptyLibrary)
-    request.onerror = () => reject(new Error('无法读取本地资料库。'))
-  })
-}
-
-export async function writeLibrary(update: (previous: Library) => Library): Promise<Library> {
-  const db = await openLibrary()
-  return new Promise((resolve, reject) => {
-    const transaction = db.transaction(storeName, 'readwrite')
-    const store = transaction.objectStore(storeName)
-    const request = store.get(recordKey)
-    let updated: Library
-    let failure: unknown
-
-    request.onsuccess = () => {
-      try {
-        updated = update(request.result ?? emptyLibrary)
-        store.put(updated, recordKey)
-      } catch (error) {
-        failure = error
-        transaction.abort()
-      }
-    }
-    transaction.oncomplete = () => resolve(updated)
-    transaction.onabort = () => reject(failure ?? new Error('保存失败，请检查浏览器存储后重试。'))
-  })
-}
-
-export function restoreBackup(text: string): Promise<Library> {
-  const restored = parseBackup(text)
-  return writeLibrary((existing) => {
-    if (existing.entries.length || existing.references.length || existing.reflections.length) {
-      throw new Error('恢复需要一个空资料库。请在新的浏览器配置中打开拾念再恢复。')
-    }
-    return restored
   })
 }

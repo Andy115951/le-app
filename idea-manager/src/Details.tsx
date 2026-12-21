@@ -1,13 +1,17 @@
-import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react'
-import { ArrowUpRight, Check, Download, Link2, Plus, Upload, X } from 'lucide-react'
+import { useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { ArrowUpRight, Check, ChevronDown, Download, Link2, Pencil, Plus, Upload, X } from 'lucide-react'
 import {
-  appendReflection, editIdea, entryTitle, exportBackup, isNoteDate, markReviewed, progressStages, recordProgress,
-  setReference, statuses, updateEntry,
-  type Entry, type Idea, type IdeaFields, type IdeaStatus, type Library, type ProgressStage, type Resource,
+  entryTitle, exportBackup, horizons, isArchivableResource, progressStages, supportsReflections,
+  statuses,
+  type Entry, type Horizon, type Idea, type IdeaFields, type IdeaStatus, type Library, type ProgressStage, type SavedLink, type Note, type Memo, type ToolLink,
 } from './model'
-import { entryMeta, formatDate, progressNames, statusNames, typeNames } from './presentation'
-import { readLibrary } from './storage'
+import { entryMeta, formatDate, horizonNames, progressNames, statusNames, typeNames } from './presentation'
+import { checkBackup, readBackup, readLegacyLibrary, type BackupCounts } from './storage'
+import { Feedback, useFormAction } from './forms'
+import { ClipEditor, IdeaConnections, LinkClips } from './ExtendedDetails'
+import { canvasCards, nextCanvasPoint } from './canvas'
 import { entryIcons, type Mutate } from './Workspace'
+import { RichText } from './RichText'
 
 export function Dialog({ title, onClose, children, sheet = false }: {
   title: string; onClose: () => void; children: ReactNode; sheet?: boolean
@@ -15,7 +19,7 @@ export function Dialog({ title, onClose, children, sheet = false }: {
   const ref = useRef<HTMLDialogElement>(null)
   const titleId = useId()
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const dialog = ref.current!
     dialog.showModal()
     return () => {
@@ -35,44 +39,28 @@ export function Dialog({ title, onClose, children, sheet = false }: {
   )
 }
 
-function Feedback({ value }: { value: { error: boolean; text: string } }) {
-  return value.text && <p className={value.error ? 'form-error' : 'form-success'}
-    role={value.error ? 'alert' : 'status'}>{value.text}</p>
-}
-
-function useFormAction() {
-  const [busy, setBusy] = useState(false)
-  const [feedback, setFeedback] = useState({ text: '', error: false })
-
-  async function run(action: () => Promise<void>, success: string) {
-    if (busy) return
-    setBusy(true)
-    setFeedback({ text: '', error: false })
-    try {
-      await action()
-      setFeedback({ text: success, error: false })
-    } catch (error) {
-      setFeedback({ text: (error as Error).message, error: true })
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  return { busy, feedback, run }
+function DetailGroup({ title, children, initiallyOpen = false }: {
+  title: string; children: ReactNode; initiallyOpen?: boolean
+}) {
+  return <details className="detail-group" open={initiallyOpen || undefined}>
+    <summary>{title}<ChevronDown size={16} aria-hidden="true" /></summary>
+    <div className="detail-group-content">{children}</div>
+  </details>
 }
 
 const ideaPrompts: { key: keyof IdeaFields; name: string }[] = [
   { key: 'why', name: '为什么想做？' },
   { key: 'question', name: '还有什么没想清？' },
-  { key: 'nextStep', name: '最小一步是什么？' },
   { key: 'parkingReason', name: '为什么先放着？' },
 ]
 
 function IdeaEditor({ entry, library, mutate }: { entry: Idea; library: Library; mutate: Mutate }) {
+  const [text, setText] = useState(entry.text)
   const [fields, setFields] = useState<IdeaFields>({
     why: entry.why, question: entry.question, nextStep: entry.nextStep, parkingReason: entry.parkingReason,
   })
   const [status, setStatus] = useState(entry.status)
+  const [horizon, setHorizon] = useState<Horizon | ''>(entry.horizon ?? '')
   const [replacement, setReplacement] = useState<{ previousId: string; destination: '' | 'clarify' | 'parked' }>()
   const otherFocus = status === 'focus' ? library.entries.find((item) =>
     item.type === 'idea' && item.status === 'focus' && item.id !== entry.id,
@@ -85,38 +73,59 @@ function IdeaEditor({ entry, library, mutate }: { entry: Idea; library: Library;
       const selected = replacement?.previousId === otherFocus?.id ? replacement : undefined
       if (otherFocus && !selected?.destination) throw new Error('请选择原来的本周重点要移到哪里。')
       const change = selected?.destination ? { previousId: selected.previousId, destination: selected.destination } : undefined
-      await mutate((previous) => editIdea(previous, entry.id, fields, status, change))
+      await mutate({ op: 'editIdea', id: entry.id, text, fields, status, horizon: horizon || null, replacement: change })
     }, '想法已保存。')
   }
 
   return (
     <form className="detail-form" onSubmit={submit}>
-      <label>当前状态
-        <select value={status} onChange={(event) => {
-          setStatus(event.target.value as IdeaStatus)
-          setReplacement(undefined)
-        }}>
-          {statuses.map((item) => <option value={item} key={item}>{statusNames[item]}</option>)}
-        </select>
-      </label>
-      {otherFocus && <div className="focus-confirm">
-        <p>当前重点是「{entryTitle(otherFocus)}」。</p>
-        <label>原来的本周重点移到哪里？
-          <select required value={replacement?.previousId === otherFocus.id ? replacement.destination : ''}
-            onChange={(event) => setReplacement({
-              previousId: otherFocus.id, destination: event.target.value as '' | 'clarify' | 'parked',
-            })}>
-            <option value="">请选择</option>
-            <option value="clarify">{statusNames.clarify}</option>
-            <option value="parked">{statusNames.parked}</option>
+      <label>想法正文<textarea rows={4} required value={text} onChange={(event) => setText(event.target.value)} /></label>
+      <DetailGroup title="继续整理" initiallyOpen={Boolean(entry.nextStep)}>
+        <label>最小一步是什么？
+          <textarea rows={2} value={fields.nextStep}
+            onChange={(event) => setFields({ ...fields, nextStep: event.target.value })} />
+        </label>
+        <div className="idea-fields">
+          {ideaPrompts.map(({ key, name }) => <label key={key}>{name}
+            <textarea rows={2} value={fields[key]} onChange={(event) => setFields({ ...fields, [key]: event.target.value })} />
+          </label>)}
+        </div>
+      </DetailGroup>
+      <DetailGroup title="状态与时间范围">
+        <label>当前状态
+          <select value={status} onChange={(event) => {
+            setStatus(event.target.value as IdeaStatus)
+            setReplacement(undefined)
+          }}>
+            {statuses.map((item) => <option value={item} key={item} disabled={Boolean(entry.archivedAt) && item === 'focus'}>{statusNames[item]}</option>)}
           </select>
         </label>
-      </div>}
-      <div className="idea-fields">
-        {ideaPrompts.map(({ key, name }) => <label key={key}>{name}
-          <textarea rows={2} value={fields[key]} onChange={(event) => setFields({ ...fields, [key]: event.target.value })} />
-        </label>)}
-      </div>
+        {otherFocus && <div className="focus-confirm">
+          <p>当前重点是「{entryTitle(otherFocus)}」。</p>
+          <label>原来的本周重点移到哪里？
+            <select value={replacement?.previousId === otherFocus.id ? replacement.destination : ''}
+              onChange={(event) => setReplacement({
+                previousId: otherFocus.id, destination: event.target.value as '' | 'clarify' | 'parked',
+              })}>
+              <option value="">请选择</option>
+              <option value="clarify">{statusNames.clarify}</option>
+              <option value="parked">{statusNames.parked}</option>
+            </select>
+          </label>
+        </div>}
+        <label>时间范围
+          <select value={horizon} onChange={(event) => setHorizon(event.target.value as Horizon | '')}>
+            <option value="">未设置</option>
+            {horizons.map((item) => <option value={item} key={item}>{horizonNames[item]}</option>)}
+          </select>
+        </label>
+        <button className="button secondary" type="button" disabled={busy} onClick={() => {
+          void run(async () => {
+            await mutate({ op: 'archiveIdea', id: entry.id, archive: !entry.archivedAt })
+            if (status === 'focus') setStatus('clarify')
+          }, entry.archivedAt ? '想法已恢复。' : '想法已归档。')
+        }}>{entry.archivedAt ? '恢复想法' : '归档想法'}</button>
+      </DetailGroup>
       <div className="form-actions">
         <Feedback value={feedback} />
         <button className="button primary" type="submit" disabled={busy}>{busy ? '正在保存…' : '保存想法'}</button>
@@ -140,7 +149,7 @@ function ProgressEditor({ idea, mutate }: { idea: Idea; mutate: Mutate }) {
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     void run(async () => {
-      await mutate((previous) => recordProgress(previous, idea.id, stage, note))
+      await mutate({ op: 'progress', id: idea.id, stage, note })
       setNote('')
       setEditing(false)
     }, '已记录推进。')
@@ -180,42 +189,96 @@ function ProgressEditor({ idea, mutate }: { idea: Idea; mutate: Mutate }) {
   )
 }
 
-function ResourceEditor({ entry, mutate }: { entry: Resource; mutate: Mutate }) {
-  const [title, setTitle] = useState(entry.type === 'link' ? entry.title : entry.book)
-  const [reason, setReason] = useState(entry.type === 'link' ? entry.reason : '')
-  const [originalDate, setOriginalDate] = useState(entry.type === 'note' ? entry.originalDate : '')
+function ResourceEditor({ entry, mutate, onClose, onSaved, onCancel }: {
+  entry: SavedLink | Note | Memo | ToolLink; mutate: Mutate; onClose: () => void
+  onSaved?: () => void; onCancel?: () => void
+}) {
   const { busy, feedback, run } = useFormAction()
-
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
+    const data = new FormData(event.currentTarget)
+    const field = (name: string) => String(data.get(name) ?? '').trim()
     void run(async () => {
-      if (entry.type === 'note' && !isNoteDate(originalDate)) throw new Error('请输入有效的原笔记日期。')
-      await mutate((library) => {
-        const current = library.entries.find((item) => item.id === entry.id)
-        if (!current || current.type === 'idea') throw new Error('找不到这条资料。')
-        const updatedAt = new Date().toISOString()
-        return current.type === 'link'
-          ? updateEntry(library, { ...current, title: title.trim(), reason: reason.trim(), updatedAt })
-          : updateEntry(library, { ...current, book: title.trim(), originalDate, updatedAt })
-      })
+      switch (entry.type) {
+        case 'link':
+          await mutate({ op: 'editResource', id: entry.id, patch: { type: 'link', url: field('url'), title: field('title'), reason: field('reason') } })
+          break
+        case 'note':
+          await mutate({ op: 'editResource', id: entry.id, patch: { type: 'note', book: field('book'),
+            excerpt: field('excerpt'), originalDate: field('originalDate'), location: field('location'), thoughts: field('thoughts') } })
+          break
+        case 'memo':
+          await mutate({ op: 'editResource', id: entry.id, patch: { type: 'memo', title: field('title'), text: field('text') } })
+          break
+        case 'tool':
+          await mutate({ op: 'editResource', id: entry.id, patch: { type: 'tool', url: field('url') } })
+          break
+      }
+      onSaved?.()
     }, '资料已保存。')
   }
-
   return (
     <form className="detail-form" onSubmit={submit}>
-      <label>{entry.type === 'link' ? '标题' : '书名'}
-        <input value={title} onChange={(event) => setTitle(event.target.value)} />
-      </label>
-      {entry.type === 'link'
-        ? <label>为什么存这条链接？<textarea value={reason} rows={3} onChange={(event) => setReason(event.target.value)} /></label>
-        : <label>原笔记日期<input type="date" min="0001-01-01" max="9999-12-31" value={originalDate}
-          onChange={(event) => setOriginalDate(event.target.value)} /></label>}
+      {entry.type === 'link' && <>
+        <label>原始网址<input name="url" type="url" required defaultValue={entry.url} /></label>
+        <label>标题<input name="title" defaultValue={entry.title} /></label>
+        <label>为什么存这条链接？<textarea name="reason" rows={3} defaultValue={entry.reason} /></label>
+      </>}
+      {entry.type === 'note' && <>
+        <label>书名<input name="book" defaultValue={entry.book} /></label>
+        <label>摘录或观点<textarea name="excerpt" rows={5} required defaultValue={entry.excerpt} autoFocus /></label>
+        <label>原笔记日期<input name="originalDate" type="date" min="0001-01-01" max="9999-12-31" defaultValue={entry.originalDate} /></label>
+        <label>章节或页码<input name="location" defaultValue={entry.location} /></label>
+        <label>自己的思考<textarea name="thoughts" rows={3} defaultValue={entry.thoughts} /></label>
+      </>}
+      {entry.type === 'memo' && <>
+        <label>随记正文<textarea name="text" rows={8} required defaultValue={entry.text} autoFocus /></label>
+        <label>标题（选填）<input name="title" defaultValue={entry.title} /></label>
+      </>}
+      {entry.type === 'tool' && <label>工具 URL<input name="url" type="url" required defaultValue={entry.url} /></label>}
       <div className="form-actions">
         <Feedback value={feedback} />
+        {onCancel && <button type="button" className="button secondary" disabled={busy} onClick={onCancel}>取消编辑</button>}
+        {entry.type === 'tool' && <button className="button secondary" type="button" disabled={busy} onClick={() => {
+          if (!window.confirm('永久移除这个工具链接？')) return
+          void run(async () => { await mutate({ op: 'removeResource', id: entry.id, confirm: true }); onClose() }, '已移除工具。')
+        }}>移除工具</button>}
         <button className="button primary" type="submit" disabled={busy}>{busy ? '正在保存…' : '保存资料'}</button>
       </div>
     </form>
   )
+}
+
+function ReadableResource({ entry, mutate, onClose }: { entry: Memo | Note; mutate: Mutate; onClose: () => void }) {
+  const [editing, setEditing] = useState(false)
+  const [saved, setSaved] = useState(false)
+  const editButton = useRef<HTMLButtonElement>(null)
+  function finishEditing() {
+    setEditing(false)
+    window.requestAnimationFrame(() => editButton.current?.focus({ preventScroll: true }))
+  }
+  if (editing) return <ResourceEditor entry={entry} mutate={mutate} onClose={onClose}
+    onSaved={() => { setSaved(true); finishEditing() }} onCancel={finishEditing} />
+
+  return <section className="reading-resource" aria-label={entry.type === 'memo' ? '随记阅读' : '书摘阅读'}>
+    <div className="reading-toolbar">
+      {entry.type === 'memo' ? <p className="muted">原写作时间 · <time dateTime={entry.writtenAt}>
+        {new Date(entry.writtenAt).toLocaleString('zh-CN')}
+      </time></p> : entry.location && <p className="muted">{entry.location}</p>}
+      {saved && <Feedback value={{ error: false, text: '资料已保存。' }} />}
+      <button ref={editButton} className="button secondary" type="button" onClick={() => {
+        setSaved(false)
+        setEditing(true)
+      }}>
+        <Pencil size={16} aria-hidden="true" />编辑
+      </button>
+    </div>
+    <RichText text={entry.type === 'memo' ? entry.text : entry.excerpt} />
+    {entry.type === 'note' && entry.thoughts && <div className="reading-thoughts">
+      <h3>自己的思考</h3>
+      <RichText text={entry.thoughts} />
+    </div>}
+  </section>
 }
 
 function References({ entry, library, mutate, onOpen }: {
@@ -229,15 +292,14 @@ function References({ entry, library, mutate, onOpen }: {
     .map((reference) => isIdea ? reference.resourceId : reference.ideaId))
   const related = library.entries.filter((candidate) => relatedIds.has(candidate.id))
   const available = library.entries.filter((candidate) =>
-    (isIdea ? candidate.type !== 'idea' : candidate.type === 'idea') && !relatedIds.has(candidate.id),
+    (isIdea ? candidate.type !== 'idea' : candidate.type === 'idea') && !candidate.archivedAt && !relatedIds.has(candidate.id),
   )
   const selection = available.some((item) => item.id === selected) ? selected : ''
 
-  function changeReference(id: string, link: boolean) {
+  function changeReference(id: string, link: boolean, reason?: string) {
     void run(async () => {
-      await mutate((previous) => isIdea
-        ? setReference(previous, entry.id, id, link)
-        : setReference(previous, id, entry.id, link))
+      await mutate({ op: 'reference', ideaId: isIdea ? entry.id : id,
+        resourceId: isIdea ? id : entry.id, linked: link, reason })
       if (link) setSelected('')
     }, link ? '已关联。' : '已解除关联。')
   }
@@ -246,11 +308,24 @@ function References({ entry, library, mutate, onOpen }: {
     <section className="detail-section">
       <h3><Link2 size={17} aria-hidden="true" />{isIdea ? '关联资料' : '关联想法'}</h3>
       {related.length > 0 && <ul className="related-list">
-        {related.map((item) => <li key={item.id}>
-          <button className="related-title" onClick={() => onOpen(item.id)}>{entryTitle(item)}</button>
-          <button className="button secondary" disabled={busy} onClick={() => changeReference(item.id, false)}
-            aria-label={'解除关联：' + entryTitle(item)}>解除</button>
-        </li>)}
+        {related.map((item) => {
+          const reference = library.references.find(({ ideaId, resourceId }) => isIdea
+            ? ideaId === entry.id && resourceId === item.id : resourceId === entry.id && ideaId === item.id)
+          return <li className="reference-item" key={item.id}>
+            <div className="reference-title">
+              <button className="related-title" onClick={() => onOpen(item.id)}>{entryTitle(item)}</button>
+              <button className="button secondary" disabled={busy} onClick={() => changeReference(item.id, false)}
+                aria-label={'解除关联：' + entryTitle(item)}>解除</button>
+            </div>
+            <form className="reference-form" onSubmit={(event) => {
+              event.preventDefault()
+              changeReference(item.id, true, String(new FormData(event.currentTarget).get('reason') ?? ''))
+            }}>
+              <label>资料关联理由<input name="reason" defaultValue={reference?.reason} /></label>
+              <button className="button secondary" disabled={busy}>保存理由</button>
+            </form>
+          </li>
+        })}
       </ul>}
       {available.length > 0 ? <form className="reference-form" onSubmit={(event) => {
         event.preventDefault()
@@ -265,14 +340,14 @@ function References({ entry, library, mutate, onOpen }: {
         <button className="button secondary" type="submit" disabled={!selection || busy}>
           <Plus size={17} aria-hidden="true" />关联
         </button>
-      </form> : <p className="muted">{related.length ? '已关联所有可用记录。' : isIdea ? '从「最近」保存资料后，可以在这里关联。' : '先记下一个想法，就可以关联这条资料。'}</p>}
+      </form> : <p className="muted">{related.length ? '已关联所有可用记录。' : isIdea ? '从「画布」保存资料后，可以在这里关联。' : '先记下一个想法，就可以关联这条资料。'}</p>}
       <Feedback value={feedback} />
     </section>
   )
 }
 
 function Reflections({ entry, library, mutate }: {
-  entry: Exclude<Entry, { type: 'link' }>; library: Library; mutate: Mutate
+  entry: Idea | Note | Memo; library: Library; mutate: Mutate
 }) {
   const [text, setText] = useState('')
   const { busy, feedback, run } = useFormAction()
@@ -280,28 +355,27 @@ function Reflections({ entry, library, mutate }: {
 
   return (
     <section className="detail-section">
-      <h3>回顾感想</h3>
       {reflections.length > 0 && <ol className="reflection-list">
         {reflections.map((item) => <li key={item.id}>
           <time dateTime={item.createdAt}>{formatDate(item.createdAt)}</time>
-          <p>{item.text}</p>
+          <RichText text={item.text} />
         </li>)}
       </ol>}
       <form className="detail-form" onSubmit={(event) => {
         event.preventDefault()
         void run(async () => {
-          await mutate((previous) => appendReflection(previous, entry.id, text))
+          await mutate({ op: 'reflection', id: entry.id, text })
           setText('')
         }, '感想已保存。')
       }}>
         <label>我现在怎么看？<textarea rows={3} value={text} disabled={busy}
           onChange={(event) => setText(event.target.value)} /></label>
         <div className="form-actions">
-          <button type="button" className="button secondary" disabled={busy}
-            onClick={() => { void run(() => mutate((previous) => markReviewed(previous, entry.id)), '已标记回顾。') }}>
+          {entry.type !== 'memo' && <button type="button" className="button secondary" disabled={busy}
+            onClick={() => { void run(async () => { await mutate({ op: 'review', id: entry.id }) }, '已标记回顾。') }}>
             <Check size={17} aria-hidden="true" />标记已回顾
-          </button>
-          <button className="button primary" type="submit" disabled={busy}>保存感想</button>
+          </button>}
+          <button className="button primary" type="submit" disabled={busy || !text.trim()}>保存感想</button>
         </div>
         {entry.reviewedAt && <p className="muted">上次回顾 · {formatDate(entry.reviewedAt)}</p>}
         <Feedback value={feedback} />
@@ -310,28 +384,57 @@ function Reflections({ entry, library, mutate }: {
   )
 }
 
-export function EntryDetails({ entry, library, mutate, onOpen, onClose }: {
-  entry: Entry; library: Library; mutate: Mutate; onOpen: (id: string) => void; onClose: () => void
+export function EntryDetails({ entry, library, mutate, onOpen, onClose, reviewing = false }: {
+  entry: Entry; library: Library; mutate: Mutate; onOpen: (id: string) => void; onClose: () => void; reviewing?: boolean
 }) {
   const Icon = entryIcons[entry.type]
+  const canvasAction = useFormAction()
+  const cards = canvasCards(library)
+  const onCanvas = cards.some(({ entry: card }) => card.id === entry.id)
+  const archiveResource = isArchivableResource(entry)
   return (
     <Dialog title={typeNames[entry.type]} onClose={onClose} sheet>
       <div className="record-intro">
         <span className={'entry-icon ' + entry.type}><Icon size={18} aria-hidden="true" /></span>
         <span>{entryMeta(entry)} · {formatDate(entry.capturedAt)}录入</span>
       </div>
-      <h3 className="record-title">{entryTitle(entry)}</h3>
-      {entry.type === 'link' && <a className="source-link" href={entry.url} target="_blank" rel="noreferrer">
-        <ArrowUpRight size={18} aria-hidden="true" /><span>{entry.title ? entry.url : '打开原文'}</span>
+      {entry.type !== 'idea' && (entry.type !== 'memo' || entry.title?.trim()) &&
+        (entry.type !== 'note' || entry.book) && <h3 className="record-title">{entryTitle(entry)}</h3>}
+      {(!entry.archivedAt || archiveResource) && <div className="canvas-detail-action">
+        {!entry.archivedAt && <button type="button" className="text-button" disabled={canvasAction.busy} onClick={() => {
+          const position = onCanvas ? null : nextCanvasPoint(cards.map((card) => card.position))
+          void canvasAction.run(async () => { await mutate({ op: 'setCanvas', id: entry.id, position }) },
+            onCanvas ? '已从画布收起' : '已放到画布')
+        }}>{onCanvas ? '从画布收起' : '放到画布'}</button>}
+        {archiveResource && <button type="button" className="text-button" disabled={canvasAction.busy}
+          onClick={() => { void canvasAction.run(async () => {
+            await mutate({ op: 'archiveResource', id: entry.id, archive: !entry.archivedAt })
+          }, entry.archivedAt ? '已恢复到资料' : '已归档，可在资料里恢复') }}>
+          {entry.archivedAt ? '恢复记录' : '归档记录'}
+        </button>}
+        <Feedback value={canvasAction.feedback} />
+      </div>}
+      {(entry.type === 'link' || entry.type === 'tool') && <a className="source-link" href={entry.url} target="_blank" rel="noreferrer">
+        <ArrowUpRight size={18} aria-hidden="true" /><span>{entry.type === 'tool' ? '打开工具' : entry.title ? entry.url : '打开原文'}</span>
       </a>}
-      {entry.type === 'note' && entry.book && <blockquote>{entry.excerpt}</blockquote>}
       {entry.type === 'idea' ? <>
-        <ProgressEditor idea={entry} mutate={mutate} />
         <IdeaEditor entry={entry} library={library} mutate={mutate} />
-      </> :
-        <ResourceEditor entry={entry} mutate={mutate} />}
-      <References entry={entry} library={library} mutate={mutate} onOpen={onOpen} />
-      {entry.type !== 'link' && <Reflections entry={entry} library={library} mutate={mutate} />}
+        <DetailGroup title="推进记录"><ProgressEditor idea={entry} mutate={mutate} /></DetailGroup>
+      </> : entry.type === 'clip' ? <ClipEditor linkId={entry.linkId} clip={entry} mutate={mutate} onRemoved={onClose} /> :
+        entry.type === 'memo' || entry.type === 'note' ? <ReadableResource entry={entry} mutate={mutate} onClose={onClose} /> :
+        <ResourceEditor entry={entry} mutate={mutate} onClose={onClose} />}
+      {entry.type === 'link' && <DetailGroup title="视频片段">
+        <LinkClips link={entry} library={library} mutate={mutate} onOpen={onOpen} />
+      </DetailGroup>}
+      {entry.type === 'clip' && <button type="button" className="text-button" onClick={() => onOpen(entry.linkId)}>打开原视频链接</button>}
+      <DetailGroup title="关联">
+        {(entry.type === 'idea' || entry.type === 'memo') &&
+          <IdeaConnections entry={entry} library={library} mutate={mutate} onOpen={onOpen} />}
+        <References entry={entry} library={library} mutate={mutate} onOpen={onOpen} />
+      </DetailGroup>
+      {supportsReflections(entry) && <DetailGroup title={entry.type === 'memo' ? '后续感想' : '回顾感想'} initiallyOpen={reviewing}>
+        <Reflections entry={entry} library={library} mutate={mutate} />
+      </DetailGroup>}
     </Dialog>
   )
 }
@@ -339,28 +442,40 @@ export function EntryDetails({ entry, library, mutate, onOpen, onClose }: {
 export function BackupDialog({ onClose, onRestore }: { onClose: () => void; onRestore: (text: string) => Promise<void> }) {
   const [file, setFile] = useState<File>()
   const fileRef = useRef<HTMLInputElement>(null)
+  const [preview, setPreview] = useState<{ text: string; counts: BackupCounts }>()
   const { busy, feedback, run } = useFormAction()
 
   function download() {
     void run(async () => {
-      const library = await readLibrary()
-      const url = URL.createObjectURL(new Blob([exportBackup(library)], { type: 'application/json' }))
+      const { text } = await readBackup()
+      downloadBackup(text, 'idea-manager-backup')
+    }, '备份已导出。')
+  }
+
+  function downloadBackup(text: string, name: string) {
+      const url = URL.createObjectURL(new Blob([text], { type: 'application/json' }))
       const anchor = document.createElement('a')
       anchor.href = url
-      anchor.download = 'idea-manager-backup-' + new Date().toISOString().slice(0, 10) + '.json'
+      anchor.download = name + '-' + new Date().toISOString().slice(0, 10) + '.json'
       anchor.click()
       window.setTimeout(() => URL.revokeObjectURL(url), 1000)
-    }, '备份已导出。')
   }
 
   return (
     <Dialog title="备份与恢复" onClose={onClose}>
       <section className="backup-section">
         <h3>导出备份</h3>
-        <p>下载包含条目、关联和回顾感想的 JSON 文件。</p>
+        <p>下载包含条目、分组、关联和回顾感想的 JSON 文件。</p>
         <button type="button" className="button secondary" disabled={busy} onClick={download}>
           <Download size={17} aria-hidden="true" />导出 JSON
         </button>
+        <button type="button" className="button secondary" disabled={busy} onClick={() => {
+          void run(async () => {
+            const legacy = await readLegacyLibrary()
+            if (!legacy.entries.length) throw new Error('当前浏览器没有旧版记录。')
+            downloadBackup(exportBackup(legacy), 'idea-manager-backup-legacy')
+          }, '旧版备份已导出。')
+        }}>导出旧浏览器数据</button>
       </section>
       <section className="backup-section">
         <h3>从备份恢复</h3>
@@ -369,17 +484,28 @@ export function BackupDialog({ onClose, onRestore }: { onClose: () => void; onRe
           event.preventDefault()
           if (!file) return
           void run(async () => {
-            await onRestore(await file.text())
-            setFile(undefined)
-            if (fileRef.current) fileRef.current.value = ''
-          }, '备份已恢复。')
+            const text = await file.text()
+            setPreview({ text, counts: await checkBackup(text) })
+          }, '已校验备份。')
         }}>
           <label>备份文件<input type="file" ref={fileRef} accept=".json,application/json" required
-            onChange={(event) => setFile(event.target.files?.[0])} /></label>
+            onChange={(event) => { setPreview(undefined); setFile(event.target.files?.[0]) }} /></label>
           <button type="submit" className="button primary" disabled={!file || busy}>
-            <Upload size={17} aria-hidden="true" />恢复备份
+            <Upload size={17} aria-hidden="true" />检查备份
           </button>
         </form>
+        {preview && <div className="focus-confirm backup-preview">
+          <p>条目 {preview.counts.entries} · 分组 {preview.counts.canvasGroups} ·
+            关联 {preview.counts.references + preview.counts.ideaRelations + preview.counts.resourceRelations} · 感想 {preview.counts.reflections}</p>
+          <button type="button" className="button primary" disabled={busy} onClick={() => {
+            void run(async () => {
+              await onRestore(preview.text)
+              setPreview(undefined)
+              setFile(undefined)
+              if (fileRef.current) fileRef.current.value = ''
+            }, '备份已恢复。')
+          }}>确认恢复到空资料库</button>
+        </div>}
       </section>
       <Feedback value={feedback} />
     </Dialog>

@@ -4,20 +4,27 @@
   "version": "0.1.0",
   "type": "module",
   "license": "MIT",
-  "engines": { "node": "22.x" },
+  "engines": {
+    "node": "22.x"
+  },
   "scripts": {
-    "dev": "vite --host 127.0.0.1 --port 5177 --strictPort",
+    "dev": "node --disable-warning=ExperimentalWarning server/start.ts --dev",
     "build": "npm run typecheck && vite build",
     "typecheck": "tsc --noEmit",
-    "preview": "vite preview --host 127.0.0.1 --port 5177 --strictPort",
-    "test": "node --experimental-strip-types --disable-warning=ExperimentalWarning --test"
+    "preview": "npm start",
+    "test": "node --experimental-strip-types --disable-warning=ExperimentalWarning --test",
+    "start": "node --disable-warning=ExperimentalWarning server/start.ts",
+    "test:integration": "node --disable-warning=ExperimentalWarning scripts/verify-integrations.ts"
   },
   "dependencies": {
+    "@modelcontextprotocol/sdk": "1.32.2",
     "lucide-react": "1.44.0",
     "react": "19.2.8",
-    "react-dom": "19.2.8"
+    "react-dom": "19.2.8",
+    "zod": "4.6.7"
   },
   "devDependencies": {
+    "@types/node": "^22.20.7",
     "@types/react": "19.3.0",
     "@types/react-dom": "19.3.0",
     "typescript": "5.9.3",
