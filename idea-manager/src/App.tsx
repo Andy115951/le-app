@@ -115,7 +115,7 @@ export function App({ cloudSignOut, pendingMobileWrites = 0, mobileRevision }: {
   const showWorkspace = legacyChecked && !canMigrate
 
   return (
-    <div className="app-shell">
+    <div className={'app-shell' + (cloudSignOut && page === 'canvas' ? ' compact-cloud-canvas' : '')}>
       <a className="skip-link" href="#main-content" onClick={(event) => {
         event.preventDefault()
         const main = document.getElementById('main-content')
@@ -143,7 +143,7 @@ export function App({ cloudSignOut, pendingMobileWrites = 0, mobileRevision }: {
             <Settings2 size={18} aria-hidden="true" /><span>连接设置</span>
           </button>
           {cloudSignOut && <>
-            <a className="settings-link" href="#mobile"><NotebookPen size={18} aria-hidden="true" /><span>随手记</span></a>
+            <a className="settings-link return-mobile-capture" href="#mobile"><NotebookPen size={18} aria-hidden="true" /><span>随手记</span></a>
             <button className="settings-link" type="button" disabled={logout.busy} onClick={() => { void logout.run(cloudSignOut, '') }}>
               <LogOut size={18} aria-hidden="true" /><span>退出登录</span>
             </button>
@@ -184,7 +184,7 @@ export function App({ cloudSignOut, pendingMobileWrites = 0, mobileRevision }: {
         <Feedback value={migration.feedback} />
         {showWorkspace && visibleLibrary && page === 'canvas' &&
           <CanvasView library={visibleLibrary} onOpen={setOpenedId} mutate={mutate} />}
-        {showWorkspace && ordered && page === 'library' && <LibraryView entries={ordered} onOpen={setOpenedId} mutate={mutate} />}
+        {showWorkspace && visibleLibrary && page === 'library' && <LibraryView library={visibleLibrary} onOpen={setOpenedId} mutate={mutate} />}
       </main>
       {showWorkspace && reviewOpen && visibleLibrary && !opened && <Dialog title="回顾" onClose={() => {
         setReviewOpen(false)

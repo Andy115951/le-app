@@ -11,6 +11,8 @@ Capture ideas, save links, collect reading notes, and review what to do next. Ru
 3. Open the deployed address and sign in. On iPhone use Safari’s **Add to Home Screen** and **Open as Web App**. On Android install the site from Chrome. Open the installed app, sign in, and wait for the first sync before going offline. Mobile capture, search, Markdown tables, and new reflections work on the stored copy. Pending writes are sent when the app is open and can reach the server. **Export device backup** includes records still waiting to sync. The desktop uses the canvas and its **Backup and restore** dialog.
 4. On desktop, issue an AI token in **Connection settings**. Connect an MCP client that supports Streamable HTTP and an `Authorization: Bearer` header to `/mcp` on the deployed origin. Verify the connection with a synthetic note before enabling write access.
 
+Mobile capture detects links and keeps the current draft on the device. Save a record to start the next one in automatic mode. New mobile records appear under **Recent captures** alongside the desktop canvas. Use canvas search to find active records by content or reflections. Select a result to locate its card or put it on the canvas.
+
 ### Sign in with a device PIN
 
 Apply the [passkey migration](./supabase/migrations/202612220002_idea_passkeys.sql) before deploying passkey support. Sign in with the owner password once. On a phone open **Passkeys** near the bottom of the workspace. On desktop open **Connection settings**, then **Passkeys**. Choose **Add passkey** and confirm with your device’s PIN, fingerprint, or face recognition as prompted. The next time you sign in, select **Sign in with a passkey**. Keep your owner password for recovery. The browser handles the PIN locally. To remove a credential, select **Remove** beside its device name.
@@ -46,7 +48,7 @@ Give a memo a title if useful. Memos and reading excerpts show Markdown tables, 
 
 Drag a card with the mouse or by its move handle. You can also activate the handle and click an empty spot, or use the arrow keys and press Enter. Open a record to place it on the canvas or hide its card. SQLite and backups preserve saved positions, and the browser remembers where you scrolled.
 
-Drag empty space to pan with a mouse, or scroll to move around. Use the zoom buttons, or hold Ctrl or Command and scroll over the area you want to inspect. **Fit all cards** shows every card on the canvas. Use **Find card** to jump to a specific card. The browser also remembers the zoom level.
+Drag empty space to pan with a mouse, or scroll to move around. Use the zoom buttons, or hold Ctrl or Command and scroll over the area you want to inspect. **Fit all cards** shows every card on the canvas. Use **Search all** to find saved records and jump to their cards. The browser also remembers the zoom level.
 
 Select **Group**, then drag out a frame from empty space or select two corners. Name the frame and drag its title to move the cards inside. Select the title to rename or remove the frame, or choose where to move it. Drag a card’s link handle to another card, or select the handle and then the destination card. Select the button on a line to edit its reason or unlink the cards.
 

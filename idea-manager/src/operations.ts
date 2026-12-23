@@ -3,7 +3,7 @@ import { canvasCards, canvasGroupMove } from './canvas.ts'
 import {
   appendReflection, canvasCoordinateLimit, canvasGroupMinimum, canvasGroupTitleLimit, createEntry, editIdea, entryTypes, horizons,
   isArchivableResource, isNoteDate, isScreenshot, isTimestamp, validCanvasRect,
-  markReviewed, matchesText, platformFor, progressStages, recentEntries, recordProgress, setReference, statuses, updateEntry,
+  markReviewed, platformFor, progressStages, recordProgress, searchEntries, setReference, statuses, updateEntry,
   type Entry, type Idea, type IdeaRelation, type Library, type VideoClip,
 } from './model.ts'
 
@@ -42,7 +42,7 @@ export function applyMobileWrite(library: Library, command: MobileWrite): Librar
     return appendReflection(library, command.entryId, command.text, command.id, command.createdAt)
   }
   if (library.entries.some(({ id }) => id === command.id)) return library
-  const entry = createEntry(command.input, command.id, command.createdAt)
+  const entry = { ...createEntry(command.input, command.id, command.createdAt), canvas: null }
   return { ...library, entries: [entry, ...library.entries] }
 }
 
@@ -115,15 +115,15 @@ export const listSchema = paginationSchema.extend({
 
 export function listEntries(library: Library, input: z.input<typeof listSchema>) {
   const { type, query, status, horizon, archived, linkId, offset, limit } = listSchema.parse(input)
-  const terms = query?.trim().toLocaleLowerCase().split(/\s+/u).filter(Boolean) ?? []
-  const entries = recentEntries(library.entries).filter((entry) => {
+  const candidates = library.entries.filter((entry) => {
     if ((type && entry.type !== type) || (linkId && (entry.type !== 'clip' || entry.linkId !== linkId))) return false
     if (archived !== 'all' && Boolean(entry.archivedAt) !== (archived === 'archived')) return false
     if (entry.type === 'idea') {
       if (status && entry.status !== status || horizon && entry.horizon !== horizon) return false
     } else if (status || horizon) return false
-    return matchesText(terms, entry)
+    return true
   })
+  const entries = searchEntries(candidates, library.reflections, query).map(({ entry }) => entry)
   return { items: entries.slice(offset, offset + limit).map(withoutScreenshot), total: entries.length, offset, limit }
 }
 

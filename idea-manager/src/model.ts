@@ -315,18 +315,42 @@ type SearchFilters = {
   archived?: boolean
 }
 
-export function findLibraryEntries(entries: Entry[], { query, type, source, archived = false }: SearchFilters): Entry[] {
-  const terms = query.trim().toLocaleLowerCase().split(/\s+/u).filter(Boolean)
-  return recentEntries(entries).filter((entry) => {
+export function findLibraryEntries(library: Library, { query, type, source, archived = false }: SearchFilters) {
+  const entries = library.entries.filter((entry) => {
     if (Boolean(entry.archivedAt) !== archived) return false
     if (type === 'all' ? entry.type === 'tool' || entry.type === 'clip' : type !== entry.type) return false
     const entrySource = entry.type === 'link' ? entry.platform : entry.type === 'note' ? 'book:' + entry.book : entry.type
-    if (source !== 'all' && source !== entrySource) return false
-    return matchesText(terms, entry)
+    return source === 'all' || source === entrySource
+  })
+  return searchEntries(entries, library.reflections, query)
+}
+
+export function searchEntries(entries: Entry[], reflections: Reflection[], query = '') {
+  const terms = query.trim().toLocaleLowerCase().split(/\s+/u).filter(Boolean)
+  const byEntry = new Map<string, string[]>()
+  if (terms.length) for (const { entryId, text } of reflections) {
+    const fields = byEntry.get(entryId)
+    if (fields) fields.push(text)
+    else byEntry.set(entryId, [text])
+  }
+  return recentEntries(entries).flatMap<{ entry: Entry; reflection?: string }>((entry) => {
+    const extra = byEntry.get(entry.id) ?? []
+    if (!matchesText(terms, entry, extra)) return []
+    for (const field of extra) {
+      const text = field.replace(/\s+/gu, ' ')
+      const lower = text.toLocaleLowerCase()
+      const index = terms.map((term) => lower.indexOf(term)).filter((match) => match >= 0).sort((a, b) => a - b)[0]
+      if (index !== undefined) {
+        const start = Math.max(0, index - 20)
+        const end = start + 90
+        return [{ entry, reflection: (start ? '…' : '') + text.slice(start, end) + (text.length > end ? '…' : '') }]
+      }
+    }
+    return [{ entry }]
   })
 }
 
-export function matchesText(terms: string[], entry: Entry) {
+export function matchesText(terms: string[], entry: Entry, extra: string[] = []) {
   const fields = (() => {
     switch (entry.type) {
       case 'idea': return [entry.text, entry.why, entry.question, entry.nextStep, entry.parkingReason, entry.progress?.note ?? '']
@@ -337,7 +361,8 @@ export function matchesText(terms: string[], entry: Entry) {
       case 'clip': return [entry.note, entry.subtitle, formatClipTime(entry.second)]
     }
   })()
-  return terms.every((term) => fields.some((field) => field.toLocaleLowerCase().includes(term)))
+  const text = [...fields, ...extra].map((field) => field.toLocaleLowerCase())
+  return terms.every((term) => text.some((field) => field.includes(term)))
 }
 
 export function formatClipTime(second: number) {

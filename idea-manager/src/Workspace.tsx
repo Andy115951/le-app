@@ -23,17 +23,20 @@ function EntryIcon({ type }: { type: EntryType }) {
   return <span className={'entry-icon ' + type}><Icon size={18} aria-hidden="true" /></span>
 }
 
-export function EntryRow({ entry, onOpen, weight }: { entry: Entry; onOpen: OpenEntry; weight?: IdeaReviewWeight }) {
+export function EntryRow({ entry, onOpen, weight, reflection, action, disabled }: {
+  entry: Entry; onOpen: OpenEntry; weight?: IdeaReviewWeight; reflection?: string; action?: string; disabled?: boolean
+}) {
   const title = entryTitle(entry)
   const description = entry.type === 'link' ? entry.reason : entry.type === 'clip' ? entry.subtitle
     : (entry.type === 'memo' && entry.title?.trim()) ? markdownPreview(entry.text, true)
     : (entry.type === 'note' && entry.book) ? markdownPreview(entry.excerpt, true) : ''
   return (
-    <button type="button" className="entry-row" onClick={() => onOpen(entry.id)}>
+    <button type="button" className="entry-row" disabled={disabled} onClick={() => onOpen(entry.id)}>
       <EntryIcon type={entry.type} />
       <span className="row-content">
         <strong>{title}</strong>
-        {description && description !== title && <span className="row-preview">{description}</span>}
+        {reflection ? <span className="row-preview">感想 · {reflection}</span>
+          : description && description !== title && <span className="row-preview">{description}</span>}
         <span className="row-meta">{entryMeta(entry)} <span aria-hidden="true">·</span> {formatDate(entry.capturedAt)}</span>
         {entry.type === 'idea' && weight && <span className="row-meta review-reasons">
           <span>{progressNames[entry.progress?.stage ?? 'unstarted']} +{weight.progressPoints}</span>
@@ -41,7 +44,7 @@ export function EntryRow({ entry, onOpen, weight }: { entry: Entry; onOpen: Open
         </span>}
       </span>
       {weight && <span className="review-score">{weight.total} 分</span>}
-      <ChevronRight size={17} className="row-arrow" aria-hidden="true" />
+      {action ? <span className="row-meta">{action}</span> : <ChevronRight size={17} className="row-arrow" aria-hidden="true" />}
     </button>
   )
 }
@@ -56,7 +59,8 @@ export function EmptyState({ title, children }: { title: string; children?: stri
   )
 }
 
-export function LibraryView({ entries, onOpen, mutate }: { entries: Entry[]; onOpen: OpenEntry; mutate: Mutate }) {
+export function LibraryView({ library, onOpen, mutate }: { library: Library; onOpen: OpenEntry; mutate: Mutate }) {
+  const { entries } = library
   const [query, setQuery] = useState('')
   const [type, setType] = useState<'all' | EntryType>('all')
   const [archived, setArchived] = useState(false)
@@ -66,7 +70,7 @@ export function LibraryView({ entries, onOpen, mutate }: { entries: Entry[]; onO
   const [toolError, setToolError] = useState('')
   const [toolBusy, setToolBusy] = useState(false)
   const books = Array.from(new Set(entries.flatMap((entry) => entry.type === 'note' ? [entry.book] : []))).sort()
-  const results = findLibraryEntries(entries, { query, type, source, archived })
+  const results = findLibraryEntries(library, { query, type, source, archived })
 
   return (
     <section aria-label="查找资料">
@@ -128,7 +132,7 @@ export function LibraryView({ entries, onOpen, mutate }: { entries: Entry[]; onO
       </form>}
       <div className="section-heading"><h2><ListFilter size={17} aria-hidden="true" />资料列表</h2><span aria-live="polite">{results.length} 条</span></div>
       <div className="panel entry-list">
-        {results.length ? results.map((entry) => <EntryRow key={entry.id} onOpen={onOpen} entry={entry} />) :
+        {results.length ? results.map(({ entry, reflection }) => <EntryRow key={entry.id} onOpen={onOpen} entry={entry} reflection={reflection} />) :
           <EmptyState title={query || type !== 'all' || source !== 'all' ? '没有符合条件的资料' : '还没有资料'}>
             {type === 'tool' && !archived && !query ? '把常用工具的网址存到这里。' :
               query || type !== 'all' || source !== 'all' ? '可以试试其他关键词或筛选条件。' :

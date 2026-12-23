@@ -32,8 +32,8 @@ test('capture keeps timestamps and independent entries, and recognizes exact pla
   assert.equal(platformFor('https://x.com.example.com/'), 'web')
   assert.throws(() => platformFor('javascript:void(0)'))
   assert.throws(() => createEntry({ type: 'note', content: 'Sample reading note', originalDate: '2021-02-29' }))
-  assert.deepEqual(findLibraryEntries(library.entries, { query: 'catalog reference', type: 'link', source: 'web' }), [link])
-  assert.deepEqual(findLibraryEntries(library.entries, { query: 'winter', type: 'note', source: 'book:Fictional handbooks' }), [note])
+  assert.deepEqual(findLibraryEntries(library, { query: 'catalog reference', type: 'link', source: 'web' }).map(({ entry }) => entry), [link])
+  assert.deepEqual(findLibraryEntries(library, { query: 'winter', type: 'note', source: 'book:Fictional handbooks' }).map(({ entry }) => entry), [note])
 })
 
 test('an untitled reading excerpt has a readable card title', () => {

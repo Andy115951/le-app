@@ -4,6 +4,7 @@ import { Feedback, useFormAction } from './forms'
 import { MobileWorkspace, type ShareDraft } from './MobileWorkspace'
 import { clearMobileSession, queueMobile, readMobileState, startMobileSession, syncMobile, type MobileState } from './mobileStorage'
 import type { MobileWrite } from './operations'
+import { emptyDraft, writeMobileDraft } from './mobileDraft'
 import { signInWithPasskey, supportsPasskeys } from './Passkeys'
 import { ApiError, readSession, signIn, signOut } from './storage'
 
@@ -129,6 +130,7 @@ export function CloudApp() {
       if ((await readMobileState()).queue.length) throw new Error('请先同步这台设备上待上传的记录。')
     }
     await signOut()
+    writeMobileDraft(emptyDraft)
     generation.current += 1
     updateState(await clearMobileSession())
     setShare(undefined)

@@ -1,7 +1,7 @@
 import { useId, useLayoutEffect, useRef, useState, type PointerEvent } from 'react'
 import { Link2, Maximize, Minus, Move, Plus, Search, SquareDashed, Target } from 'lucide-react'
-import { canvasCards, canvasCardHeight, canvasCardWidth, canvasConnections, canvasGroupRect, canvasLinkControl, nextCanvasPoint } from './canvas'
-import { canvasCoordinateLimit, entryTitle, type CanvasPoint, type Library } from './model'
+import { canvasCards, canvasCardHeight, canvasCardWidth, canvasConnections, canvasGroupRect, canvasLinkControl, canvasPointInView, nextCanvasPoint } from './canvas'
+import { canvasCoordinateLimit, entryTitle, recentEntries, type CanvasPoint, type Library } from './model'
 import { platformNames, typeNames } from './presentation'
 import { parseSharedLink } from './sharedLink'
 import { markdownPreview } from './markdown'
@@ -11,7 +11,7 @@ import { CanvasSearch } from './CanvasSearch'
 import { CanvasGroupDialog, CanvasGroupLayer, CanvasLine, CanvasLinkDialog } from './CanvasOrganizing'
 import { useCanvasGroups } from './useCanvasGroups'
 import { useCanvasLinks } from './useCanvasLinks'
-import type { Mutate, OpenEntry } from './Workspace'
+import { EntryRow, type Mutate, type OpenEntry } from './Workspace'
 
 const directions: Record<string, CanvasPoint> = {
   ArrowLeft: { x: -24, y: 0 }, ArrowRight: { x: 24, y: 0 },
@@ -49,6 +49,7 @@ export function CanvasView({ library, onOpen, mutate }: { library: Library; onOp
   const [preview, setPreview] = useState<MoveState | null>(null)
   const editor = useFormAction()
   const movement = useFormAction()
+  const placement = useFormAction()
   const textId = useId()
   const hintId = useId()
   const { viewport, zoom, rememberView, changeView, fitContents, zoomIn, zoomOut, canZoomIn, canZoomOut } = useCanvasViewport()
@@ -57,10 +58,14 @@ export function CanvasView({ library, onOpen, mutate }: { library: Library; onOp
   const links = useCanvasLinks(atPointer, mutate)
   const frames = library.canvasGroups ?? []
   const organizing = groups.drawing || Boolean(groups.placing || links.source)
-  const busy = movement.busy || groups.action.busy || links.action.busy
+  const busy = placement.busy || movement.busy || groups.action.busy || links.action.busy
   const weeklyFocus = library.entries.find((entry) => entry.type === 'idea' && entry.status === 'focus' && !entry.archivedAt)
   const draftHeight = kind === 'link' ? 355 : kind === 'idea' ? 245 : 310
   const positions = new Map(cards.map(({ entry, position }) => [entry.id, position]))
+  const placed = new Set(positions.keys())
+  const activeEntries = library.entries.filter((entry) => !entry.archivedAt)
+  const collected = recentEntries(activeEntries.filter((entry) => !placed.has(entry.id) &&
+    (entry.type === 'idea' || entry.type === 'memo' || entry.type === 'link' || entry.type === 'note'))).slice(0, 8)
   const cardNames = new Map(cards.map(({ entry }) => [entry.id, entryTitle(entry)]))
   if (preview && positions.has(preview.id)) positions.set(preview.id, preview.position)
   groups.preview?.positions.forEach((position, id) => { if (positions.has(id)) positions.set(id, position) })
@@ -137,13 +142,28 @@ export function CanvasView({ library, onOpen, mutate }: { library: Library; onOp
 
   function locateCard(id: string) {
     const position = positions.get(id)
-    if (!position) { onOpen(id); return }
+    if (!position) { placeCard(id); return }
+    revealCard(id, position)
+  }
+
+  function revealCard(id: string, position: CanvasPoint) {
     setSearchOpen(false)
     cancelMove()
     groups.cancel()
     links.cancel()
     changeView(1, undefined, { x: position.x + canvasCardWidth / 2, y: position.y + canvasCardHeight / 2 })
     setFocusCard({ id })
+  }
+
+  function placeCard(id: string) {
+    const node = viewport.current
+    if (!node) return
+    const position = canvasPointInView(occupied, { x: node.scrollLeft / zoom, y: node.scrollTop / zoom,
+      width: node.clientWidth / zoom, height: node.clientHeight / zoom })
+    void placement.run(async () => {
+      await mutate({ op: 'setCanvas', id, position })
+      window.requestAnimationFrame(() => revealCard(id, position))
+    }, '已放上画布')
   }
 
   function closeDraft() {
@@ -249,7 +269,7 @@ export function CanvasView({ library, onOpen, mutate }: { library: Library; onOp
 
   return <section className="idea-canvas" aria-label="自由画布">
     <div className="canvas-tools">
-      <div className="canvas-context"><p id={hintId} className="muted">
+      <div className={'canvas-context' + (draft || move || organizing ? ' active' : '')}><p id={hintId} className="muted">
         {canvasHint()}
       </p>
         {weeklyFocus && <button className="canvas-focus-shortcut" type="button"
@@ -258,8 +278,8 @@ export function CanvasView({ library, onOpen, mutate }: { library: Library; onOp
         </button>}
       </div>
       <div className="canvas-actions">
-        <button type="button" className="icon-button canvas-search-button" aria-label="查找卡片" title="查找卡片"
-          disabled={!cards.length || Boolean(draft) || busy} onClick={() => setSearchOpen(true)}>
+        <button type="button" className="icon-button canvas-search-button" aria-label="搜索全库" title="搜索全库"
+          disabled={!activeEntries.length || Boolean(draft) || busy} onClick={() => { placement.clearFeedback(); setSearchOpen(true) }}>
           <Search size={19} aria-hidden="true" />
         </button>
         <div className="canvas-zoom" role="group" aria-label="画布缩放">
@@ -284,6 +304,7 @@ export function CanvasView({ library, onOpen, mutate }: { library: Library; onOp
           onClick={captureInView}><Plus size={18} aria-hidden="true" />记一条</button>
       </div>
     </div>
+    <div className="canvas-with-collection">
     <div ref={viewport} className="canvas-viewport" tabIndex={0} role="region" aria-label="画布工作区"
       aria-describedby={hintId} onScroll={rememberView} onKeyDown={(event) => {
         if (event.key === 'Escape') { cancelMove(); groups.cancel(); links.cancel() }
@@ -304,8 +325,9 @@ export function CanvasView({ library, onOpen, mutate }: { library: Library; onOp
           groups.newGroup(canvasGroupRect(canvasPoint(center.x - 175, center.y - 100),
             canvasPoint(center.x + 175, center.y + 100)))
         }
-        if (event.key === '/' && event.target === event.currentTarget && !draft && cards.length) {
+        if (event.key === '/' && event.target === event.currentTarget && !draft && activeEntries.length) {
           event.preventDefault()
+          placement.clearFeedback()
           setSearchOpen(true)
         }
       }}>
@@ -443,13 +465,21 @@ export function CanvasView({ library, onOpen, mutate }: { library: Library; onOp
         </div>
       </div>
     </div>
+    {collected.length > 0 && <details className="canvas-recent panel">
+      <summary>最近收藏</summary>
+      <div className="canvas-recent-list">{collected.map((entry) => <EntryRow key={entry.id} entry={entry} disabled={busy || Boolean(draft)}
+        action="放上画布" onOpen={placeCard} />)}</div>
+    </details>}
+    </div>
     <div className="canvas-feedback">
+      {!searchOpen && <Feedback value={placement.feedback} />}
       <Feedback value={movement.feedback} />
       <Feedback value={groups.action.feedback} />
       <Feedback value={links.action.feedback} />
       {!draft && <Feedback value={editor.feedback} />}
     </div>
-    {searchOpen && <CanvasSearch entries={cards.map(({ entry }) => entry)} onChoose={locateCard} onClose={() => setSearchOpen(false)} />}
+    {searchOpen && <CanvasSearch library={library} placed={placed} busy={placement.busy} feedback={placement.feedback}
+      onChoose={locateCard} onClose={() => setSearchOpen(false)} />}
     {groups.draft && <CanvasGroupDialog group={groups.draft} mutate={mutate} onClose={() => groups.setDraft(undefined)}
       onMove={(group) => {
         groups.placeGroup(group)

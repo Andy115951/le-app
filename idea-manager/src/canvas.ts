@@ -71,6 +71,26 @@ export function nextCanvasPoint(occupied: CanvasPoint[]): CanvasPoint {
   return scatteredPositions[0]
 }
 
+export function canvasPointInView(occupied: CanvasPoint[], view: CanvasRect) {
+  const left = Math.max(0, Math.ceil(view.x + 12))
+  const top = Math.max(0, Math.ceil(view.y + 12))
+  const right = Math.min(canvasCoordinateLimit, Math.floor(view.x + view.width - canvasCardWidth - 12))
+  const bottom = Math.min(canvasCoordinateLimit, Math.floor(view.y + view.height - canvasCardHeight - 12))
+  const nearby = occupied.filter(({ x, y }) => x + canvasCardWidth + 12 >= left && x - canvasCardWidth - 12 <= right &&
+    y + canvasCardHeight + 12 >= top && y - canvasCardHeight - 12 <= bottom)
+  const rows = [top, ...nearby.map(({ y }) => y + canvasCardHeight + 12)].sort((a, b) => a - b)
+  for (const y of rows) {
+    if (y < top || y > bottom) continue
+    let x = left
+    for (const card of nearby.filter((card) => Math.abs(card.y - y) < canvasCardHeight + 12).sort((a, b) => a.x - b.x)) {
+      if (x + canvasCardWidth + 12 <= card.x) break
+      x = Math.max(x, card.x + canvasCardWidth + 12)
+    }
+    if (x <= right) return { x, y }
+  }
+  return nextCanvasPoint(occupied)
+}
+
 export function canvasCards(library: Library): CanvasCard[] {
   const entries = library.entries.filter((entry) => !entry.archivedAt)
   const placed = entries.flatMap((entry) => entry.canvas ? [{ entry, position: entry.canvas }] : [])
