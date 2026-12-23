@@ -115,7 +115,8 @@ export function ClipEditor({ linkId, clip, mutate, onSaved, onRemoved }: {
       {clip?.screenshot && <label className="checkbox-label">
         <input type="checkbox" checked={removeScreenshot} onChange={(event) => setRemoveScreenshot(event.target.checked)} />清除原截图
       </label>}
-      <label>截图（选填）<input name="screenshot" type="file" accept="image/png,image/jpeg,image/webp" /></label>
+      {import.meta.env.VITE_IDEA_CLOUD !== '1' &&
+        <label>截图（选填）<input name="screenshot" type="file" accept="image/png,image/jpeg,image/webp" /></label>}
       <div className="form-actions">
         {clip && <button type="button" className="button secondary" disabled={busy} onClick={() => {
           if (!window.confirm('永久移除这个视频片段和截图？')) return

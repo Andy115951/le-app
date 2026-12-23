@@ -1,23 +1,13 @@
-import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
+import { randomBytes, timingSafeEqual } from 'node:crypto'
 import { DatabaseSync } from 'node:sqlite'
 import { mkdirSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { queryCanvas } from '../src/canvas.ts'
 import { emptyLibrary, exportBackup, isEmptyLibrary, parseBackup, type Library, type Memo } from '../src/model.ts'
-import { applyCommand, batchSchema, entryDetails, listEntries, mobileMemoSchema, type Command } from '../src/operations.ts'
+import { entryDetails, listEntries, mobileMemoSchema, type Command } from '../src/operations.ts'
 
-export class ServiceError extends Error {
-  readonly status: number
-
-  constructor(status: number, message: string) {
-    super(message)
-    this.status = status
-  }
-}
-
-export type Snapshot = { library: Library; revision: number }
-export type Permission = 'read' | 'write' | 'mobile'
-const digest = (value: string) => createHash('sha256').update(value).digest('hex')
+import { applyWrite, assertRevision, digest, ServiceError, type Snapshot, type Permission, type WriteResult } from './repository-contract.ts'
+export { ServiceError, type Snapshot, type Permission } from './repository-contract.ts'
 
 export function openRepository(path: string) {
   if (path !== ':memory:') mkdirSync(dirname(path), { recursive: true, mode: 0o700 })
@@ -66,26 +56,12 @@ export function openRepository(path: string) {
     return { library: next, revision }
   }
 
-  function assertRevision(expected: number, actual: number) {
-    if (expected !== actual) throw new ServiceError(409, '资料库已有更新。请重新读取后再保存。')
-  }
-
-  function write(command: Command, expected: number): Snapshot & { id?: string; ids?: (string | null)[] } {
+  function write(command: Command, expected: number): WriteResult {
     return transaction(() => {
       const previous = snapshot()
       assertRevision(expected, previous.revision)
-      if (command.op === 'batch') {
-        let next = previous.library
-        const now = new Date().toISOString()
-        const ids = batchSchema.parse(command).commands.map((item) => {
-          const result = applyCommand(next, item, now)
-          next = result.next
-          return result.id ?? null
-        })
-        return { ...save(next, previous.revision + 1), ids }
-      }
-      const { next, id } = applyCommand(previous.library, command)
-      return { ...save(next, previous.revision + 1), id }
+      const { next, ...output } = applyWrite(previous.library, command)
+      return { ...save(next, previous.revision + 1), ...output }
     })
   }
 

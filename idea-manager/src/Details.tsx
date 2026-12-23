@@ -7,7 +7,7 @@ import {
 } from './model'
 import { entryMeta, formatDate, horizonNames, progressNames, statusNames, typeNames } from './presentation'
 import { checkBackup, readBackup, readLegacyLibrary, type BackupCounts } from './storage'
-import { Feedback, useFormAction } from './forms'
+import { downloadBackup, Feedback, useFormAction } from './forms'
 import { ClipEditor, IdeaConnections, LinkClips } from './ExtendedDetails'
 import { canvasCards, nextCanvasPoint } from './canvas'
 import { entryIcons, type Mutate } from './Workspace'
@@ -452,14 +452,6 @@ export function BackupDialog({ onClose, onRestore }: { onClose: () => void; onRe
     }, '备份已导出。')
   }
 
-  function downloadBackup(text: string, name: string) {
-      const url = URL.createObjectURL(new Blob([text], { type: 'application/json' }))
-      const anchor = document.createElement('a')
-      anchor.href = url
-      anchor.download = name + '-' + new Date().toISOString().slice(0, 10) + '.json'
-      anchor.click()
-      window.setTimeout(() => URL.revokeObjectURL(url), 1000)
-  }
 
   return (
     <Dialog title="备份与恢复" onClose={onClose}>

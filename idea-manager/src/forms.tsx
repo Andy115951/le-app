@@ -26,3 +26,12 @@ export function useFormAction() {
 
   return { busy, feedback, run, clearFeedback }
 }
+
+export function downloadBackup(text: string, name = 'idea-manager-backup') {
+  const url = URL.createObjectURL(new Blob([text], { type: 'application/json' }))
+  const anchor = document.createElement('a')
+  anchor.href = url
+  anchor.download = name + '-' + new Date().toISOString().slice(0, 10) + '.json'
+  anchor.click()
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+}

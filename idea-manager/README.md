@@ -2,7 +2,24 @@
 
 English | [简体中文](./README.zh-CN.md)
 
-Capture ideas, save links, collect reading notes, and review what to do next. The desktop application stores the library in local SQLite. See the [development plan](../docs/IDEA-MANAGER.md) for the workflows and acceptance criteria.
+Capture ideas, save links, collect reading notes, and review what to do next. Run locally with SQLite or deploy a private cloud library for desktop and mobile. See the [development plan](../docs/IDEA-MANAGER.md) for the workflows and acceptance criteria.
+
+## Deploy a private PWA
+
+1. In a dedicated Supabase project, apply the [database migration](./supabase/migrations/202612220001_idea_library.sql). The library, credentials, approvals, and upload receipts have row-level security and grant access only to the server role.
+2. Create a Vercel project with `idea-manager` as its root and Node.js 22. The included `vercel.json` builds the PWA and routes its API. Set the five variables listed in [.env.example](./.env.example) in Vercel. `IDEA_ORIGIN` is the exact HTTPS address you will visit, without a trailing path. Generate two different random values for `IDEA_OWNER_PASSWORD` and `IDEA_SESSION_SECRET`, for example with `openssl rand -hex 32` twice. Keep the password in a password manager. Use the Supabase secret or legacy `service_role` key for `SUPABASE_SERVICE_ROLE_KEY`. Use a separate Supabase database for previews that need working APIs.
+3. Open the deployed address and sign in. On iPhone use Safari’s **Add to Home Screen** and **Open as Web App**. On Android install the site from Chrome. Open the installed app, sign in, and wait for the first sync before going offline. Mobile capture, search, Markdown tables, and new reflections work on the stored copy. Pending writes are sent when the app is open and can reach the server. **Export device backup** includes records still waiting to sync. The desktop uses the canvas and its **Backup and restore** dialog.
+4. On desktop, issue an AI token in **Connection settings**. Connect an MCP client that supports Streamable HTTP and an `Authorization: Bearer` header to `/mcp` on the deployed origin. Verify the connection with a synthetic note before enabling write access.
+
+### Sign in with a device PIN
+
+Apply the [passkey migration](./supabase/migrations/202612220002_idea_passkeys.sql) before deploying passkey support. Sign in with the owner password once. On a phone open **Passkeys** near the bottom of the workspace. On desktop open **Connection settings**, then **Passkeys**. Choose **Add passkey** and confirm with your device’s PIN, fingerprint, or face recognition as prompted. The next time you sign in, select **Sign in with a passkey**. Keep your owner password for recovery. The browser handles the PIN locally. To remove a credential, select **Remove** beside its device name.
+
+### Import and share
+
+Export the SQLite library from **Backup and restore**, then import the JSON from the same dialog in an empty cloud library. Stable record IDs, dates, reflections, groups, and relations carry over. The cloud version accepts text-only video clips. If a local backup contains embedded screenshots, retain the original and remove only the `screenshot` fields from a copy of its clip entries before importing. Cloud capacity also limits the complete export and its MCP response to fit Vercel's function payload limit.
+
+On Android, share text or a URL from the system share sheet to the installed PWA, then confirm the draft. On iPhone, paste into the installed PWA, or create a Shortcut that accepts URLs and text from the share sheet. In **Connection settings**, generate a shortcut token. In Shortcuts, use **Get Contents of URL** to `POST` JSON to `/api/v1/shortcut` with `Authorization: Bearer <shortcut token>`. Send a `url` field for a URL or `text` for plain text. An optional `title` sets the card title. Check for a successful response before showing a saved notification. The shortcut requires connectivity. The API details and retry ID are in the [API guide](./server/API.md#private-cloud).
 
 ## Run locally
 

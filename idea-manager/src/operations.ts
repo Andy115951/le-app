@@ -29,6 +29,23 @@ const capture = z.strictObject({
   writtenAt: stamp.optional(),
   originalDate: date.optional(),
 })
+export const mobileWriteSchema = z.discriminatedUnion('op', [
+  z.strictObject({ op: z.literal('capture'), id: z.uuid(), createdAt: stamp,
+    input: capture.extend({ type: z.enum(['idea', 'memo', 'link', 'note']) }) }),
+  z.strictObject({ op: z.literal('reflection'), id: z.uuid(), createdAt: stamp, entryId: recordId, text: nonEmpty }),
+])
+export type MobileWrite = z.infer<typeof mobileWriteSchema>
+
+export function applyMobileWrite(library: Library, command: MobileWrite): Library {
+  if (command.op === 'reflection') {
+    if (library.reflections.some(({ id }) => id === command.id)) return library
+    return appendReflection(library, command.entryId, command.text, command.id, command.createdAt)
+  }
+  if (library.entries.some(({ id }) => id === command.id)) return library
+  const entry = createEntry(command.input, command.id, command.createdAt)
+  return { ...library, entries: [entry, ...library.entries] }
+}
+
 const ideaFields = z.strictObject({
   why: text.optional(), question: text.optional(), nextStep: text.optional(), parkingReason: text.optional(),
 })

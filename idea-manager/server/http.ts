@@ -7,7 +7,8 @@ import { z } from 'zod'
 import { reviewEntries } from '../src/model.ts'
 import { commandSchema, listSchema, paginationSchema, recordId, revisionSchema } from '../src/operations.ts'
 import { backupInput, handleMcp, restoreInput } from './mcp.ts'
-import { ServiceError, type Repository } from './repository.ts'
+import { ServiceError, type Repository } from './repository-contract.ts'
+import type { Repository as SQLiteRepository } from './repository.ts'
 
 type Fallback = (req: IncomingMessage, res: ServerResponse) => void
 const api = '/api/v1'
@@ -19,12 +20,12 @@ const removalApprovalInput = z.strictObject({ id: recordId, revision: revisionSc
 const apiSettings = z.strictObject({ read: z.boolean(), write: z.boolean(), rotate: z.boolean() })
 const mobileSettings = z.strictObject({ enabled: z.boolean() })
 
-function json(res: ServerResponse, code: number, data: unknown) {
+export function json(res: ServerResponse, code: number, data: unknown) {
   res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' })
   res.end(JSON.stringify(data))
 }
 
-function fail(res: ServerResponse, error: unknown) {
+export function fail(res: ServerResponse, error: unknown) {
   if (res.headersSent) { res.end(); return }
   if (error instanceof z.ZodError) {
     const field = error.issues[0]?.path.join('.')
@@ -32,13 +33,18 @@ function fail(res: ServerResponse, error: unknown) {
   }
   // Domain validation errors use fixed messages. Errors with local SQLite paths/codes are not exposed.
   const status = error instanceof ServiceError ? error.status : error instanceof Error && !('code' in error) ? 400 : 500
-  return json(res, status, { error: status === 500 ? '本机资料库暂时不可用。' :
+  return json(res, status, { error: status === 500 ? '资料库暂时不可用。' :
     error instanceof Error ? error.message : '请求失败。' })
 }
 
-async function readBody(req: IncomingMessage, limit = 64 * 1024 * 1024): Promise<unknown> {
+export async function readBody(req: IncomingMessage, limit = 64 * 1024 * 1024): Promise<unknown> {
   if (!/^application\/json(?:\s*;|$)/i.test(req.headers['content-type'] ?? '')) throw new ServiceError(415, '请发送 JSON 请求。')
   if (Number(req.headers['content-length']) > limit) throw new ServiceError(413, '请求超出容量限制。')
+  const parsed = (req as IncomingMessage & { body?: unknown }).body
+  if (parsed !== undefined) {
+    if (Buffer.byteLength(JSON.stringify(parsed)) > limit) throw new ServiceError(413, '请求超出容量限制。')
+    return parsed
+  }
   const chunks: Buffer[] = []
   let bytes = 0
   // Keep the connection available long enough to return a structured size error.
@@ -51,11 +57,11 @@ async function readBody(req: IncomingMessage, limit = 64 * 1024 * 1024): Promise
   catch { throw new ServiceError(400, '请求不是有效的 JSON。') }
 }
 
-function bearer(req: IncomingMessage) {
+export function bearer(req: IncomingMessage) {
   return /^Bearer ([a-zA-Z0-9_-]{43})$/.exec(req.headers.authorization ?? '')?.[1] ?? ''
 }
 
-function checkOrigin(req: IncomingMessage, host: string, scheme: string) {
+export function checkOrigin(req: IncomingMessage, host: string, scheme: string) {
   if (req.headers.host !== host || (req.headers.origin && req.headers.origin !== scheme + '://' + host) ||
       req.headers['sec-fetch-site'] === 'cross-site') throw new ServiceError(403, '请求来源不受信任。')
 }
@@ -81,7 +87,106 @@ export async function staticPage(root: string, pathname: string, req: IncomingMe
   createReadStream(path).on('error', () => res.destroy()).pipe(res)
 }
 
-export function createDesktopServer(repository: Repository, options: { root: string; fallback?: Fallback; mobileOrigin?: string }) {
+export async function workspaceRequest(req: IncomingMessage, res: ServerResponse, repository: Repository,
+  url: URL, options: { owner: boolean; mobileOrigin?: string; shortcuts?: boolean; bodyLimit?: number }) {
+  const path = url.pathname
+  const method = req.method
+  const token = bearer(req)
+  const owner = options.owner
+  const body = (limit?: number) => readBody(req, Math.min(limit ?? Infinity, options.bodyLimit ?? 64 * 1024 * 1024))
+
+  if (path === '/mcp') {
+    if (!(await repository.permits(token, 'read')) && !(await repository.permits(token, 'write'))) {
+      throw new ServiceError(401, '请在拾念授权 AI 接入。')
+    }
+    if (method !== 'POST') throw new ServiceError(405, '此 MCP 接口接受 POST 请求。')
+    return handleMcp(req, res, await body(), repository, token)
+  }
+
+  async function permit(scope: 'read' | 'write' | 'desktop') {
+    if (owner) return
+    if (scope !== 'desktop' && await repository.permits(token, scope)) return
+    throw new ServiceError(options.shortcuts ? 401 : 403, '当前连接没有此权限。')
+  }
+
+  if (path === api + '/snapshot' && method === 'GET') {
+    await permit('desktop')
+    if (url.searchParams.get('after') === String(await repository.revision())) {
+      res.writeHead(204, { 'Cache-Control': 'no-store' }).end()
+      return
+    }
+    return json(res, 200, await repository.snapshot())
+  }
+  if ((path === api + '/entries' || path === api + '/canvas') && method === 'GET') {
+    await permit('read')
+    const input = Object.fromEntries(url.searchParams) as Record<string, unknown>
+    for (const key of ['offset', 'limit']) if (typeof input[key] === 'string') input[key] = Number(input[key])
+    return json(res, 200, path === api + '/canvas' ? await repository.canvas(paginationSchema.parse(input)) :
+      await repository.entries(listSchema.parse(input)))
+  }
+  if (path.startsWith(api + '/entries/') && method === 'GET') {
+    await permit('read')
+    return json(res, 200, await repository.detail(recordId.parse(decodeURIComponent(path.slice((api + '/entries/').length)))))
+  }
+  if (path === api + '/review' && method === 'GET') {
+    await permit('read')
+    const current = await repository.snapshot()
+    return json(res, 200, { ...reviewEntries(current.library.entries), revision: current.revision })
+  }
+  if (path === api + '/commands' && method === 'POST') {
+    await permit('write')
+    const { command, revision, approval: approved } = operationInput.parse(await body(3 * 1024 * 1024))
+    await permit('write')
+    const result = command.op === 'removeResource' && !owner
+      ? await repository.removeApproved(command, revision, approved ?? '')
+      : await repository.write(command, revision)
+    return json(res, 200, owner ? result : { id: result.id, ids: 'ids' in result ? result.ids : undefined, revision: result.revision })
+  }
+  if (path === api + '/removal/approve' && method === 'POST') {
+    await permit('desktop')
+    const input = removalApprovalInput.parse(await body(4096))
+    return json(res, 200, await repository.approveRemove(input.id, input.revision))
+  }
+  if (path === api + '/backup' && method === 'GET') {
+    await permit('read')
+    return json(res, 200, await repository.backup())
+  }
+  if (path === api + '/backup/check' && method === 'POST') {
+    await permit('write')
+    const { text } = backupInput.parse(await body())
+    await permit('write')
+    return json(res, 200, await repository.previewBackup(text))
+  }
+  if (path === api + '/backup/approve' && method === 'POST') {
+    await permit('desktop')
+    const { text, revision } = restoreApprovalInput.parse(await body())
+    return json(res, 200, await repository.approveRestore(text, revision))
+  }
+  if (path === api + '/backup/restore' && method === 'POST') {
+    await permit('write')
+    const { text, revision, approval: approved } = restoreInput.parse(await body())
+    await permit('write')
+    const result = await repository.restore(text, revision, approved)
+    return json(res, 200, owner ? result : { revision: result.revision })
+  }
+  if (path === api + '/settings' && method === 'GET') {
+    await permit('desktop')
+    return json(res, 200, { ...await repository.settings(), mobileOrigin: options.mobileOrigin, shortcuts: options.shortcuts })
+  }
+  if (path === api + '/settings/ai' && method === 'POST') {
+    await permit('desktop')
+    const { read, write, rotate } = apiSettings.parse(await body(4096))
+    return json(res, 200, await repository.setAI(read, write, rotate))
+  }
+  if (path === api + '/settings/mobile' && method === 'POST') {
+    await permit('desktop')
+    if (!options.mobileOrigin && !options.shortcuts) throw new ServiceError(400, '请先配置手机 HTTPS 录入入口。')
+    return json(res, 200, await repository.setMobile(mobileSettings.parse(await body(4096)).enabled))
+  }
+  return json(res, 404, { error: '接口不存在。' })
+}
+
+export function createDesktopServer(repository: SQLiteRepository, options: { root: string; fallback?: Fallback; mobileOrigin?: string }) {
   const server = createServer(async (req, res) => {
     try {
       const address = server.address()
@@ -89,111 +194,20 @@ export function createDesktopServer(repository: Repository, options: { root: str
       const host = '127.0.0.1:' + address.port
       checkOrigin(req, host, 'http')
       const url = new URL(req.url ?? '/', 'http://' + host)
-      const path = url.pathname
-      const method = req.method
-      const local = req.headers['x-idea-local'] === '1' && !req.headers.authorization
-      const token = bearer(req)
-
-      if (path === '/mcp') {
-        if (!repository.permits(token, 'read') && !repository.permits(token, 'write')) throw new ServiceError(401, '请在拾念授权 AI 接入。')
-        if (method !== 'POST') throw new ServiceError(405, '此 MCP 接口接受 POST 请求。')
-        await handleMcp(req, res, await readBody(req), repository, token)
-        return
+      if (url.pathname === '/mcp' || url.pathname.startsWith(api + '/')) {
+        const owner = req.headers['x-idea-local'] === '1' && !req.headers.authorization
+        await workspaceRequest(req, res, repository, url, { owner, mobileOrigin: options.mobileOrigin })
+      } else if (options.fallback) {
+        options.fallback(req, res)
+      } else {
+        await staticPage(options.root, url.pathname, req, res)
       }
-
-      if (!path.startsWith(api + '/')) {
-        if (options.fallback) { options.fallback(req, res); return }
-        await staticPage(options.root, path, req, res)
-        return
-      }
-
-      function permit(scope: 'read' | 'write' | 'desktop') {
-        if (local) return
-        if (scope !== 'desktop' && repository.permits(token, scope)) return
-        throw new ServiceError(403, '当前连接没有此权限。')
-      }
-
-      if (path === api + '/snapshot' && method === 'GET') {
-        permit('desktop')
-        if (url.searchParams.get('after') === String(repository.revision())) {
-          res.writeHead(204, { 'Cache-Control': 'no-store' }).end()
-          return
-        }
-        return json(res, 200, repository.snapshot())
-      }
-      if ((path === api + '/entries' || path === api + '/canvas') && method === 'GET') {
-        permit('read')
-        const input = Object.fromEntries(url.searchParams) as Record<string, unknown>
-        for (const key of ['offset', 'limit']) if (typeof input[key] === 'string') input[key] = Number(input[key])
-        return json(res, 200, path === api + '/canvas' ? repository.canvas(paginationSchema.parse(input)) :
-          repository.entries(listSchema.parse(input)))
-      }
-      if (path.startsWith(api + '/entries/') && method === 'GET') {
-        permit('read')
-        return json(res, 200, repository.detail(recordId.parse(decodeURIComponent(path.slice((api + '/entries/').length)))))
-      }
-      if (path === api + '/review' && method === 'GET') {
-        permit('read')
-        const current = repository.snapshot()
-        return json(res, 200, { ...reviewEntries(current.library.entries), revision: current.revision })
-      }
-      if (path === api + '/commands' && method === 'POST') {
-        permit('write')
-        const { command, revision, approval: approved } = operationInput.parse(await readBody(req, 3 * 1024 * 1024))
-        permit('write')
-        const result = command.op === 'removeResource' && !local
-          ? repository.removeApproved(command, revision, approved ?? '')
-          : repository.write(command, revision)
-        return json(res, 200, local ? result : { id: result.id, ids: 'ids' in result ? result.ids : undefined, revision: result.revision })
-      }
-      if (path === api + '/removal/approve' && method === 'POST') {
-        permit('desktop')
-        const input = removalApprovalInput.parse(await readBody(req, 4096))
-        return json(res, 200, repository.approveRemove(input.id, input.revision))
-      }
-      if (path === api + '/backup' && method === 'GET') {
-        permit('read')
-        return json(res, 200, repository.backup())
-      }
-      if (path === api + '/backup/check' && method === 'POST') {
-        permit('write')
-        const { text } = backupInput.parse(await readBody(req))
-        permit('write')
-        return json(res, 200, repository.previewBackup(text))
-      }
-      if (path === api + '/backup/approve' && method === 'POST') {
-        permit('desktop')
-        const { text, revision } = restoreApprovalInput.parse(await readBody(req))
-        return json(res, 200, repository.approveRestore(text, revision))
-      }
-      if (path === api + '/backup/restore' && method === 'POST') {
-        permit('write')
-        const { text, revision, approval: approved } = restoreInput.parse(await readBody(req))
-        permit('write')
-        const result = repository.restore(text, revision, approved)
-        return json(res, 200, local ? result : { revision: result.revision })
-      }
-      if (path === api + '/settings' && method === 'GET') {
-        permit('desktop')
-        return json(res, 200, { ...repository.settings(), mobileOrigin: options.mobileOrigin })
-      }
-      if (path === api + '/settings/ai' && method === 'POST') {
-        permit('desktop')
-        const { read, write, rotate } = apiSettings.parse(await readBody(req, 4096))
-        return json(res, 200, repository.setAI(read, write, rotate))
-      }
-      if (path === api + '/settings/mobile' && method === 'POST') {
-        permit('desktop')
-        if (!options.mobileOrigin) throw new ServiceError(400, '请先配置手机 HTTPS 录入入口。')
-        return json(res, 200, repository.setMobile(mobileSettings.parse(await readBody(req, 4096)).enabled))
-      }
-      return json(res, 404, { error: '接口不存在。' })
     } catch (error) { fail(res, error) }
   })
   return server
 }
 
-export function createMobileServer(repository: Repository, options: { host: string; root: string; tls?: ServerOptions }) {
+export function createMobileServer(repository: SQLiteRepository, options: { host: string; root: string; tls?: ServerOptions }) {
   async function handler(req: IncomingMessage, res: ServerResponse) {
     try {
       const scheme = options.tls ? 'https' : 'http'

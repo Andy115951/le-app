@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Archive, CircleHelp, HardDrive, RotateCcw, Settings2, StickyNote } from 'lucide-react'
+import { Archive, CircleHelp, HardDrive, LogOut, NotebookPen, RotateCcw, Settings2, StickyNote } from 'lucide-react'
 import { BackupDialog, Dialog, EntryDetails } from './Details'
 import { Connections } from './Connections'
 import { CanvasView } from './CanvasView'
@@ -21,7 +21,11 @@ function currentPage(): Page {
   return pageIds.find((id) => id === hash) ?? 'canvas'
 }
 
-export function App() {
+export function App({ cloudSignOut, pendingMobileWrites = 0, mobileRevision }: {
+  cloudSignOut?: () => Promise<void>
+  pendingMobileWrites?: number
+  mobileRevision?: number
+}) {
   const [page, setPage] = useState(currentPage)
   const [snapshot, setSnapshot] = useState<Snapshot>()
   const library = snapshot?.library
@@ -34,10 +38,12 @@ export function App() {
   const [legacyChecked, setLegacyChecked] = useState(false)
   const [legacyDismissed, setLegacyDismissed] = useState(false)
   const migration = useFormAction()
+  const logout = useFormAction()
   const requestNumber = useRef(0)
   const snapshotRef = useRef<Snapshot | undefined>(undefined)
 
   useEffect(() => {
+    if (cloudSignOut) { setLegacyChecked(true); return }
     void readLegacyLibrary().then(setLegacy).catch(() => undefined).finally(() => setLegacyChecked(true))
   }, [])
 
@@ -64,7 +70,7 @@ export function App() {
     }
     void reload()
     const refresh = () => { if (document.visibilityState === 'visible') void reload() }
-    const timer = window.setInterval(refresh, 2500)
+    const timer = window.setInterval(refresh, cloudSignOut ? 10_000 : 2500)
     document.addEventListener('visibilitychange', refresh)
     window.addEventListener('focus', refresh)
     return () => {
@@ -72,7 +78,7 @@ export function App() {
       document.removeEventListener('visibilitychange', refresh)
       window.removeEventListener('focus', refresh)
     }
-  }, [reload, openedId, backupOpen, connectionsOpen])
+  }, [reload, openedId, backupOpen, connectionsOpen, cloudSignOut, mobileRevision])
 
   useEffect(() => {
     const onHashChange = () => {
@@ -136,7 +142,14 @@ export function App() {
           <button className="settings-link" type="button" onClick={() => setConnectionsOpen(true)}>
             <Settings2 size={18} aria-hidden="true" /><span>连接设置</span>
           </button>
-          <p><span className="local-dot" aria-hidden="true" />本机 SQLite</p>
+          {cloudSignOut && <>
+            <a className="settings-link" href="#mobile"><NotebookPen size={18} aria-hidden="true" /><span>随手记</span></a>
+            <button className="settings-link" type="button" disabled={logout.busy} onClick={() => { void logout.run(cloudSignOut, '') }}>
+              <LogOut size={18} aria-hidden="true" /><span>退出登录</span>
+            </button>
+            <Feedback value={logout.feedback} />
+          </>}
+          <p><span className="local-dot" aria-hidden="true" />{cloudSignOut ? '私人云资料库' : '本机 SQLite'}</p>
         </div>
       </aside>
       <main className={page === 'canvas' ? 'main canvas-main' : 'main'} id="main-content" tabIndex={-1}>
@@ -149,11 +162,12 @@ export function App() {
             <RotateCcw size={17} aria-hidden="true" />回顾
           </button>}
         </header>
+        {pendingMobileWrites > 0 && <p className="mobile-sync" role="status">{pendingMobileWrites} 条手机记录待同步</p>}
         {error && <div role="alert" className="load-error">
           <CircleHelp size={20} aria-hidden="true" /><p>{error}</p>
           <button className="button secondary" onClick={() => { void reload() }}>重试</button>
         </div>}
-        {!visibleLibrary && !error && <p role="status" className="muted">正在打开本地资料库…</p>}
+        {!visibleLibrary && !error && <p role="status" className="muted">正在打开资料库…</p>}
         {canMigrate && <section className="panel migration-panel">
           <h2>导入旧浏览器资料库</h2>
           <p>本浏览器有 {legacy.entries.length} 条记录。导入会保留时间、关联和感想，原浏览器资料仍可导出。</p>

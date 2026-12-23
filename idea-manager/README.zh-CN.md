@@ -2,7 +2,24 @@
 
 [English](./README.md) | 简体中文
 
-在拾念里记想法、存链接、收集读书笔记，再回顾接下来要做什么。桌面应用把资料保存在本机 SQLite。操作流程和验收项见[开发文档](../docs/IDEA-MANAGER.zh-CN.md)。
+在拾念里记想法、存链接、收集读书笔记，再回顾接下来要做什么。可以用本机 SQLite，也可以部署一份电脑和手机共用的私人云资料库。操作流程和验收项见[开发文档](../docs/IDEA-MANAGER.zh-CN.md)。
+
+## 部署私人 PWA
+
+1. 在独立的 Supabase 项目中应用[数据库迁移](./supabase/migrations/202612220001_idea_library.sql)。资料库、凭据、审批和上传回执表均启用行级安全，仅授权服务端角色访问。
+2. 创建 Vercel 项目，根目录选 `idea-manager`，Node.js 选 22。仓库中的 `vercel.json` 会构建 PWA 并配置 API 路由。在 Vercel 配置 [.env.example](./.env.example) 所列的五个变量。`IDEA_ORIGIN` 填实际访问的 HTTPS 地址，不带路径。分别为 `IDEA_OWNER_PASSWORD` 和 `IDEA_SESSION_SECRET` 生成随机值，例如独立执行两次 `openssl rand -hex 32`，将登录口令存入密码管理器。`SUPABASE_SERVICE_ROLE_KEY` 使用 Supabase secret key 或旧版 `service_role` key。需要联调预览版时，请给预览环境单独配置数据库。
+3. 打开部署地址并登录。iPhone 在 Safari 里选「添加到主屏幕」和「作为网页 App 打开」，Android 用 Chrome 安装网站。打开安装后的应用，登录并完成首次同步。之后断网也可记录、搜索、读 Markdown 表格和补感想。应用打开且服务器可达时会同步待上传记录。「导出设备备份」包含尚未上传的记录。电脑上可用完整画布和「备份与恢复」。
+4. 在电脑的「连接设置」里生成 AI 令牌。用支持 Streamable HTTP 和 `Authorization: Bearer` 请求头的 MCP 客户端连接部署域名下的 `/mcp`。先用虚构随记验证读取，再开启写入权限。
+
+### 用设备 PIN 登录
+
+部署通行密钥功能前，先应用[通行密钥迁移](./supabase/migrations/202612220002_idea_passkeys.sql)。用所有者口令登录一次。手机在页面底部打开「通行密钥」，电脑在「连接设置」里打开同名入口。选择「添加通行密钥」，按系统提示用设备 PIN、指纹或面容验证。下次选择「使用通行密钥登录」。原口令留作恢复访问。PIN 由浏览器和设备系统处理。要撤销某个设备的通行密钥，可在其名称旁点「移除」。
+
+### 导入与系统分享
+
+在本地版「备份与恢复」导出 SQLite 资料库，再通过同一个入口导入云端空库。条目 ID、日期、感想、分组和关联都会保留。云版支持纯文字视频片段。若本地备份包含内嵌截图，请保留原件，只在导入副本里移除视频片段的 `screenshot` 字段。云端容量同时考虑完整备份和 MCP 响应的大小，确保符合 Vercel Function 的载荷限制。
+
+Android 从系统分享菜单把文字或链接发到已安装的拾念，再确认保存草稿。iPhone 可在拾念里粘贴，也可创建一个从分享菜单接受 URL 和文本的快捷指令。在「连接设置」生成快捷指令令牌，然后在快捷指令中用「获取 URL 内容」向 `/api/v1/shortcut` 发送 JSON `POST`，并设置 `Authorization: Bearer <快捷指令令牌>`。链接填 `url`，纯文本填 `text`，可选的 `title` 用于卡片标题。收到成功响应后再提示已保存。快捷指令需要联网。请求格式与重试编号见 [API 文档](./server/API.zh-CN.md#私人云端)。
 
 ## 本地运行
 

@@ -1,4 +1,4 @@
-# 个人想法管理器本机接口
+# 个人想法管理器 API
 
 [English](./API.md) | 简体中文
 
@@ -32,3 +32,11 @@
 备份恢复批准由桌面界面经用户确认后发出。桌面向 `POST /backup/approve` 传入 `text`、`revision`、`confirm: true`，再使用一次性批准。桌面也可用 `POST /removal/approve` 传入 `id`、`revision` 和 `confirm: true`，批准移除指定工具链接或片段。两种批准均在五分钟后过期。桌面应用移除前会询问用户，AI 客户端执行 `removeResource` 还需要提交批准。
 
 手机录入使用单独开启的 HTTPS 监听。用手机令牌向 `POST /mobile/api/v1/notes` 发送稳定 UUID `id`、`text`、ISO UTC 格式的 `writtenAt`。成功返回 `id` 和 `receivedAt`。使用相同 ID 重试会拿到同一份回执。
+
+## 私人云端
+
+部署后的 PWA 使用同一套资料 API 和 `/mcp` 工具契约。浏览器通过签名的 `HttpOnly`、`Secure`、`SameSite=Strict` 会话 Cookie 和 `X-Idea-Local: 1` 请求头识别所有者。单独发送请求头不授予权限。AI 使用独立的 Bearer 令牌。审批码五分钟后过期，在提交已批准命令的同一数据库事务内消耗。
+
+- `POST /api/v1/mobile` 使用所有者会话提交一条[移动端操作](../src/operations.ts)。新建记录发送 `op: "capture"`、固定 UUID `id`、ISO UTC `createdAt` 和 `input`，其中 `input` 包含 `type`（`memo`、`idea`、`link` 或 `note`）、`content` 及可选字段。追加感想发送 `op: "reflection"`、感想自身的 UUID `id`、`createdAt`、目标 `entryId` 和 `text`。
+- `POST /api/v1/shortcut` 使用快捷指令令牌和 JSON。发送 `url` 或 `text`，可选 `title` 和 UUID `id`。重发同一次分享时使用相同的 `id` 和内容。省略 `id` 时，服务端每次分配新 ID。该令牌只能通过这个入口创建记录，无权读取资料或调用 MCP。
+- 这两个入口在重试同一记录时返回原来的 `{id, revision}` 回执。相同 UUID 配不同内容会返回 409。追加操作基于最新版本合并，编辑旧记录或排布仍需要传入读取到的版本。云端写入和恢复会拒绝内嵌截图。

@@ -162,7 +162,7 @@ export type Capture = {
   writtenAt?: string
 }
 
-export function createEntry(input: Capture, id = crypto.randomUUID(), timestamp = new Date().toISOString()): Entry {
+export function createEntry(input: Capture, id: string = crypto.randomUUID(), timestamp = new Date().toISOString()): Entry {
   const content = input.content.trim()
   if (!content) throw new Error('请先写一点内容。')
   const base = { id, capturedAt: timestamp, updatedAt: timestamp }
@@ -261,7 +261,7 @@ export function appendReflection(
   library: Library,
   entryId: string,
   text: string,
-  id = crypto.randomUUID(),
+  id: string = crypto.randomUUID(),
   createdAt = new Date().toISOString(),
 ): Library {
   if (!text.trim()) throw new Error('请先写下你的感想。')

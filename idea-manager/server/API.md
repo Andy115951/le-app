@@ -1,4 +1,4 @@
-# Personal Idea Manager local API
+# Personal Idea Manager API
 
 English | [简体中文](./API.zh-CN.md)
 
@@ -32,3 +32,11 @@ Send `canvasRelation` with card IDs `from` and `to`, `linked`, and an optional `
 Backup restore approval is issued by the desktop interface after confirmation. Desktop calls `POST /backup/approve` with `text`, `revision` and `confirm: true`, then uses the returned one-time approval. The desktop may also approve a particular tool or clip removal at `POST /removal/approve` with `id`, `revision` and `confirm: true`. Both approvals expire in five minutes. The desktop app prompts before performing a removal. An AI client additionally needs the approval for a `removeResource` command.
 
 Mobile capture uses a separate opt-in HTTPS listener. Send `POST /mobile/api/v1/notes` with its phone token and JSON containing a stable UUID `id`, `text`, and `writtenAt` in ISO UTC format. A successful response contains `id` and `receivedAt`. Retrying the same ID returns that receipt.
+
+## Private cloud
+
+The deployed PWA uses the same API and `/mcp` tool schemas. Browser calls identify the owner with the signed `HttpOnly`, `Secure`, `SameSite=Strict` session cookie and `X-Idea-Local: 1`. The header alone grants no access. AI uses a separately managed bearer token. Approval tokens expire in five minutes and are consumed in the database transaction that commits the approved command.
+
+- `POST /api/v1/mobile` accepts an owner session and one [mobile operation](../src/operations.ts). A capture sends `op: "capture"`, a stable UUID `id`, ISO UTC `createdAt`, and `input` with `type` (`memo`, `idea`, `link`, or `note`), `content`, and optional fields. A reflection sends `op: "reflection"`, its own UUID `id`, `createdAt`, target `entryId`, and `text`.
+- `POST /api/v1/shortcut` accepts a shortcut token and a JSON object with `url` or `text`, plus optional `title` and UUID `id`. Include the same `id` and content when resending one share. If the caller omits `id`, the server allocates a new one for each request. The token can create records through this route and cannot read the library or call MCP.
+- Both routes return the original `{id, revision}` receipt on a retry of the same record. A reused UUID with different content returns 409. These routes merge append-only requests against the latest revision. Editing existing records and layout still requires the observed revision. Cloud writes and restores reject embedded screenshots.
