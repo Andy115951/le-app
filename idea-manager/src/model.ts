@@ -251,6 +251,14 @@ export function setReference(library: Library, ideaId: string, resourceId: strin
   return { ...library, references }
 }
 
+export function referencedEntries(library: Library, entry: Entry) {
+  const isIdea = entry.type === 'idea'
+  const ids = new Set(library.references
+    .filter((reference) => isIdea ? reference.ideaId === entry.id : reference.resourceId === entry.id)
+    .map((reference) => isIdea ? reference.resourceId : reference.ideaId))
+  return library.entries.filter((candidate) => ids.has(candidate.id))
+}
+
 export function markReviewed(library: Library, id: string, timestamp = new Date().toISOString()): Library {
   const entry = library.entries.find((item) => item.id === id)
   if (!entry || (entry.type !== 'idea' && entry.type !== 'note')) throw new Error('找不到这条回顾记录。')
@@ -266,13 +274,13 @@ export function appendReflection(
 ): Library {
   if (!text.trim()) throw new Error('请先写下你的感想。')
   if (!library.entries.some((entry) => entry.id === entryId && supportsReflections(entry))) {
-    throw new Error('找不到这条回顾记录。')
+    throw new Error('找不到可以追加感想的记录。')
   }
   return { ...library, reflections: [...library.reflections, { id, entryId, text: text.trim(), createdAt }] }
 }
 
-export function supportsReflections(entry: Entry): entry is Idea | Note | Memo {
-  return entry.type === 'idea' || entry.type === 'note' || entry.type === 'memo'
+export function supportsReflections(entry: Entry): entry is Idea | ArchivableResource {
+  return entry.type === 'idea' || isArchivableResource(entry)
 }
 
 export function recentEntries(entries: Entry[]): Entry[] {
@@ -549,7 +557,7 @@ export function parseBackup(text: string): Library {
       throw new Error('备份包含无效或重复的感想。')
     }
     const entry = byId.get(item.entryId)
-    if (!entry || !supportsReflections(entry)) throw new Error('感想对应的想法、随记或笔记不存在。')
+    if (!entry || !supportsReflections(entry)) throw new Error('感想对应的想法、链接、随记或笔记不存在。')
     reflectionIds.add(item.id)
     reflections.push({ id: item.id, entryId: item.entryId, text: item.text, createdAt: item.createdAt })
   }

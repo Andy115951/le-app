@@ -1,5 +1,5 @@
-import { emptyLibrary, type Library } from './model'
-import type { Command, MobileWrite } from './operations'
+import { emptyLibrary, type Library } from './model.ts'
+import type { Command, MobileWrite } from './operations.ts'
 
 export interface Snapshot { library: Library; revision: number }
 export type Settings = { read: boolean; write: boolean; aiPaired: boolean; mobilePaired: boolean; mobileOrigin?: string; shortcuts?: boolean; token?: string }

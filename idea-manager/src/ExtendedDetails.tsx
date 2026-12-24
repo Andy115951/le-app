@@ -1,10 +1,45 @@
-import { useState, type FormEvent } from 'react'
-import { entryTitle, formatClipTime, isScreenshot, matchesText, type Idea, type Library, type Memo, type SavedLink, type VideoClip } from './model'
+import { useRef, useState, type FormEvent } from 'react'
+import { Plus } from 'lucide-react'
+import { entryTitle, formatClipTime, isScreenshot, matchesText, type Idea, type Library, type SavedLink, type VideoClip } from './model'
 import { Feedback, useFormAction } from './forms'
 import type { Mutate, OpenEntry } from './Workspace'
 
+export function CreateLinkedIdea({ onCreate }: { onCreate: (text: string) => Promise<void> }) {
+  const [editing, setEditing] = useState(false)
+  const [text, setText] = useState('')
+  const toggle = useRef<HTMLButtonElement>(null)
+  const { busy, feedback, run, clearFeedback } = useFormAction()
+
+  if (!editing) return <button className="button secondary linked-idea-toggle" type="button" ref={toggle}
+    onClick={() => { clearFeedback(); setEditing(true) }}>
+    <Plus size={16} aria-hidden="true" />由此新建想法
+  </button>
+
+  return <form className="detail-form relation-card" onSubmit={(event) => {
+    event.preventDefault()
+    void run(async () => {
+      await onCreate(text)
+      setText('')
+      setEditing(false)
+    }, '')
+  }}>
+    <label>新想法的内容
+      <textarea rows={3} autoFocus value={text} required maxLength={100_000} disabled={busy}
+        onChange={(event) => setText(event.target.value)} />
+    </label>
+    <div className="form-actions">
+      <button type="button" className="button secondary" disabled={busy} onClick={() => {
+        setEditing(false)
+        window.requestAnimationFrame(() => toggle.current?.focus())
+      }}>取消</button>
+      <button className="button primary" disabled={busy || !text.trim()}>新建并关联想法</button>
+    </div>
+    <Feedback value={feedback} />
+  </form>
+}
+
 export function IdeaConnections({ entry, library, mutate, onOpen }: {
-  entry: Idea | Memo; library: Library; mutate: Mutate; onOpen: OpenEntry
+  entry: Idea; library: Library; mutate: Mutate; onOpen: OpenEntry
 }) {
   const [query, setQuery] = useState('')
   const [reason, setReason] = useState('')
@@ -12,7 +47,7 @@ export function IdeaConnections({ entry, library, mutate, onOpen }: {
   const [experiment, setExperiment] = useState('')
   const { busy, feedback, run } = useFormAction()
   const ideas = library.entries.filter((item): item is Idea => item.type === 'idea')
-  const related = entry.type === 'idea' ? (library.ideaRelations ?? []).filter(({ a, b }) => a === entry.id || b === entry.id) : []
+  const related = (library.ideaRelations ?? []).filter(({ a, b }) => a === entry.id || b === entry.id)
   const linkedIds = new Set(related.map(({ a, b }) => a === entry.id ? b : a))
   const candidates = ideas.filter((item) => item.id !== entry.id && !item.archivedAt && !linkedIds.has(item.id) &&
     matchesText(query.toLowerCase().trim().split(/\s+/u), item))
@@ -20,7 +55,7 @@ export function IdeaConnections({ entry, library, mutate, onOpen }: {
 
   function linkIdea(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (!canLink || entry.type !== 'idea') return
+    if (!canLink) return
     void run(async () => {
       await mutate({ op: 'ideaRelation', ideaId: entry.id, otherId, linked: true, reason })
       setOtherId('')
@@ -30,7 +65,7 @@ export function IdeaConnections({ entry, library, mutate, onOpen }: {
 
   return (
     <section className="detail-section">
-      <h3>{entry.type === 'idea' ? '关联其他想法' : '从随记新建想法'}</h3>
+      <h3>关联其他想法</h3>
       {related.map((relation) => {
         const id = relation.a === entry.id ? relation.b : relation.a
         return <form className="detail-form relation-card" key={id} onSubmit={(event) => {
@@ -48,7 +83,7 @@ export function IdeaConnections({ entry, library, mutate, onOpen }: {
           </div>
         </form>
       })}
-      {entry.type === 'idea' && <form className="detail-form relation-card" onSubmit={linkIdea}>
+      <form className="detail-form relation-card" onSubmit={linkIdea}>
         <label>搜索想法<input type="search" value={query} onChange={(event) => setQuery(event.target.value)} /></label>
         <label>另一条想法<select value={canLink ? otherId : ''} onChange={(event) => setOtherId(event.target.value)}>
           <option value="">请选择</option>
@@ -56,7 +91,7 @@ export function IdeaConnections({ entry, library, mutate, onOpen }: {
         </select></label>
         <label>为什么关联？（选填）<input value={reason} onChange={(event) => setReason(event.target.value)} /></label>
         <button className="button secondary" disabled={busy || !canLink}>关联这条想法</button>
-      </form>}
+      </form>
       <form className="detail-form relation-card" onSubmit={(event) => {
         event.preventDefault()
         void run(async () => {
@@ -64,10 +99,10 @@ export function IdeaConnections({ entry, library, mutate, onOpen }: {
           if (id) onOpen(id)
         }, '已新建并关联想法。')
       }}>
-        <label>{entry.type === 'idea' ? '小实验内容' : '新想法的内容'}
+        <label>小实验内容
           <textarea rows={2} value={experiment} required onChange={(event) => setExperiment(event.target.value)} />
         </label>
-        <button className="button secondary" disabled={busy}>{entry.type === 'idea' ? '新建小实验' : '新建并关联想法'}</button>
+        <button className="button secondary" disabled={busy}>新建小实验</button>
       </form>
       <Feedback value={feedback} />
     </section>

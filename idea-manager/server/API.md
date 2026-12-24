@@ -15,7 +15,11 @@ The desktop serves the browser and local clients on `http://127.0.0.1:5177`. JSO
 | `POST /backup/check` | Write | Validated counts for a backup in `text`. |
 | `POST /backup/restore` | Write and approval | Restore `text` into an empty library with `revision` and an `approval` for the exact backup. |
 
-Command shapes are defined in [operations.ts](../src/operations.ts) and exposed to MCP clients in the `ideas_write` tool schema. Create an experiment or convert a memo by sending a `capture` command for an idea with `parentId`. An HTTP 409 or MCP tool error with status 409 means the displayed revision is stale. Refresh the current records before resubmitting.
+Command shapes are defined in [operations.ts](../src/operations.ts) and exposed to MCP clients in the `ideas_write` tool schema. A stale `revision` returns HTTP 409 or a 409 tool error. Refresh the current records before resubmitting.
+
+Send `{ "op": "reflection", "id": "<entry-id>", "text": "Sketch the trail" }` to append a dated reflection to a link, memo, reading note or idea. Search includes reflections. Read the source with `ideas_read` to retrieve its reflections and references. Only ideas and reading notes accept the `review` command.
+
+Send `{ "op": "capture", "parentId": "<source-id>", "input": { "type": "idea", "content": "Draw a map" } }` to create and link an idea atomically. A link, memo or reading note creates a reference. A parent idea creates an idea-to-idea relationship. The optional `relationReason` describes the connection. An invalid source fails the write.
 
 Use `{ "op": "batch", "commands": [...] }` with one observed revision to submit 1–50 commands in order. The app commits the whole batch with one revision increment. Any failure rolls back all items. Nested batches and `removeResource` are rejected. The returned `ids` array matches the command order and includes `null` when a command returned no record ID.
 
@@ -37,6 +41,7 @@ Mobile capture uses a separate opt-in HTTPS listener. Send `POST /mobile/api/v1/
 
 The deployed PWA uses the same API and `/mcp` tool schemas. Browser calls identify the owner with the signed `HttpOnly`, `Secure`, `SameSite=Strict` session cookie and `X-Idea-Local: 1`. The header alone grants no access. AI uses a separately managed bearer token. Approval tokens expire in five minutes and are consumed in the database transaction that commits the approved command.
 
-- `POST /api/v1/mobile` accepts an owner session and one [mobile operation](../src/operations.ts). A capture sends `op: "capture"`, a stable UUID `id`, ISO UTC `createdAt`, and `input` with `type` (`memo`, `idea`, `link`, or `note`), `content`, and optional fields. A reflection sends `op: "reflection"`, its own UUID `id`, `createdAt`, target `entryId`, and `text`.
+- `POST /api/v1/mobile` accepts an owner session and one [mobile operation](../src/operations.ts). A capture sends `op: "capture"`, a stable UUID `id`, ISO UTC `createdAt`, and `input` with `type` (`memo`, `idea`, `link`, or `note`), `content`, and optional fields. A new idea may include a top-level `parentId`. A reflection sends `op: "reflection"`, its own UUID `id`, `createdAt`, target `entryId`, and `text`. Upload the source first when creating linked records offline.
 - `POST /api/v1/shortcut` accepts a shortcut token and a JSON object with `url` or `text`, plus optional `title` and UUID `id`. Include the same `id` and content when resending one share. If the caller omits `id`, the server allocates a new one for each request. The token can create records through this route and cannot read the library or call MCP.
 - Both routes return the original `{id, revision}` receipt on a retry of the same record. A reused UUID with different content returns 409. These routes merge append-only requests against the latest revision. Editing existing records and layout still requires the observed revision. Cloud writes and restores reject embedded screenshots.
+- Duplicate link prompts run in the mobile and canvas save forms. API, MCP and Shortcut captures preserve the supplied URL and permit multiple records with the same URL.

@@ -13,9 +13,17 @@ Capture ideas, save links, collect reading notes, and review what to do next. Ru
 
 Mobile capture detects links and keeps the current draft on the device. Save a record to start the next one in automatic mode. New mobile records appear under **Recent captures** alongside the desktop canvas. Use canvas search to find active records by content or reflections. Select a result to locate its card or put it on the canvas.
 
+### From a saved article to an idea
+
+1. Paste a link with a short title. On mobile, expand **Title and notes** to preview the detected title or type a replacement.
+2. If mobile capture or the canvas recognizes a saved link, choose **View original record**, add a reflection, or select **Save another copy**. The check ignores common sharing parameters and keeps the full URL you saved. Offline, it checks the local copy and pending records.
+3. Open a link, memo or reading note and save a dated reflection. Choose **Create idea from this**, write the idea, then select **Create and link idea**. The new idea opens with a reference to the original. Follow that reference to read the source and its reflections again.
+
+The phone can save the source, reflections and idea offline in sequence. After sync, search for words in a reflection on desktop to find the source. Place both cards on the canvas to see the connection.
+
 ### Sign in with a device PIN
 
-Apply the [passkey migration](./supabase/migrations/202612220002_idea_passkeys.sql) before deploying passkey support. Sign in with the owner password once. On a phone open **Passkeys** near the bottom of the workspace. On desktop open **Connection settings**, then **Passkeys**. Choose **Add passkey** and confirm with your device’s PIN, fingerprint, or face recognition as prompted. The next time you sign in, select **Sign in with a passkey**. Keep your owner password for recovery. The browser handles the PIN locally. To remove a credential, select **Remove** beside its device name.
+Apply the [passkey migration](./supabase/migrations/202612220002_idea_passkeys.sql) before deploying passkey support. Sign in with the owner password once. On a phone open **Settings** at the top right, then **Passkeys**. On desktop open **Connection settings**, then **Passkeys**. Choose **Add passkey** and confirm with your device’s PIN, fingerprint, or face recognition as prompted. The next time you sign in, select **Sign in with a passkey**. Keep your owner password for recovery. The browser handles the PIN locally. To remove a credential, select **Remove** beside its device name.
 
 ### Import and share
 
@@ -44,7 +52,7 @@ You can also export the old browser records under **Backup and restore**, then c
 
 Double-click an empty spot or use **Capture** to save an idea, memo, link, or reading excerpt. Pasting an HTTP(S) URL or a short shared title with one URL fills the link fields. Tables, lists, and multi-paragraph notes with a URL stay in the draft body. Use **Review** to bring older ideas and excerpts back to the canvas. Archive a mistaken entry from its details, and restore it from **Library**.
 
-Give a memo a title if useful. Memos and reading excerpts show Markdown tables, lists, headings, quotes, and code when opened. Choose **Edit** to change the source text. Append dated observations under a memo’s **Follow-up reflections**.
+Give a memo a title if useful. Memos, reading excerpts and link notes show Markdown tables, lists, headings, quotes, and code when opened. Choose **Edit** to change the source text. Open **Follow-up reflections** on a link or memo to append dated observations.
 
 Drag a card with the mouse or by its move handle. You can also activate the handle and click an empty spot, or use the arrow keys and press Enter. Open a record to place it on the canvas or hide its card. SQLite and backups preserve saved positions, and the browser remembers where you scrolled.
 
@@ -78,6 +86,7 @@ In **Connection settings**, create a phone authorization link and open it on the
 ```sh
 npm test
 npm run build
+npm run build:cloud
 npm run test:integration
 ```
 

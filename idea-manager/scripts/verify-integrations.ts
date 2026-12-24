@@ -33,6 +33,12 @@ async function command(revision: number, command: Command) {
   return result as { id: string; revision: number }
 }
 const client = new Client({ name: 'shinian-acceptance', version: '1.0.0' })
+function toolData(result: Awaited<ReturnType<Client['callTool']>>) {
+  const content = result.structuredContent
+  assert.ok(content && typeof content === 'object' && 'data' in content, 'Expected structured MCP data')
+  return content.data
+}
+
 let transport: StreamableHTTPClientTransport | undefined
 try {
   assert.equal((await fetch(endpoint + '/api/v1/snapshot')).status, 403)
@@ -55,22 +61,22 @@ try {
   assert.ok(available.tools.some(({ name }) => name === 'ideas_write'))
   const search = await client.callTool({ name: 'ideas_list', arguments: { horizon: 'long', query: 'fictional' } })
   assert.equal(search.isError, undefined)
-  const found = search.structuredContent?.data as { items: Array<{ id: string }>; revision: number }
+  const found = toolData(search) as { items: Array<{ id: string }>; revision: number }
   assert.equal(found.items[0].id, parent.id)
   const detail = await client.callTool({ name: 'ideas_read', arguments: { id: parent.id } })
-  assert.equal((detail.structuredContent?.data as { references: unknown[] }).references.length, 2)
+  assert.equal((toolData(detail) as { references: unknown[] }).references.length, 2)
   await client.callTool({ name: 'ideas_read', arguments: { id: book.id } }).then((result) =>
-    assert.equal((result.structuredContent?.data as { entry: { excerpt: string } }).entry.excerpt, 'A sample chapter extract'))
+    assert.equal((toolData(result) as { entry: { excerpt: string } }).entry.excerpt, 'A sample chapter extract'))
   await client.callTool({ name: 'ideas_read', arguments: { id: clip.id } }).then((result) =>
-    assert.equal((result.structuredContent?.data as { entry: { second: number; subtitle: string } }).entry.second, 83))
+    assert.equal((toolData(result) as { entry: { second: number; subtitle: string } }).entry.second, 83))
   const experiment = await client.callTool({ name: 'ideas_write', arguments: {
     revision: found.revision, command: {
       op: 'capture', input: { type: 'idea', content: 'Draw a test route' }, parentId: parent.id, position: { x: 420, y: 76 },
     },
   } })
-  const saved = experiment.structuredContent?.data as { id: string; revision: number }
+  const saved = toolData(experiment) as { id: string; revision: number }
   const canvas = await client.callTool({ name: 'ideas_canvas', arguments: { offset: 1, limit: 1 } })
-  const canvasPage = canvas.structuredContent?.data as { items: { id: string; title: string; position: unknown }[]; total: number; revision: number }
+  const canvasPage = toolData(canvas) as { items: { id: string; title: string; position: unknown }[]; total: number; revision: number }
   assert.equal(canvasPage.total, 2)
   assert.deepEqual(canvasPage.items[0].position, { x: 420, y: 76 })
   assert.equal(canvasPage.items[0].id, saved.id)
@@ -82,7 +88,7 @@ try {
   const failed = await batch([move, { ...move, id: 'missing' }])
   assert.equal(failed.isError, true)
   const unchanged = await client.callTool({ name: 'ideas_canvas', arguments: { offset: 1, limit: 1 } })
-  assert.deepEqual(unchanged.structuredContent?.data, canvasPage)
+  assert.deepEqual(toolData(unchanged), canvasPage)
   const moved = await batch([move, {
     op: 'editResource', id: video.id, patch: { type: 'link', title: 'A sample video', reason: 'Shows one route' },
   }, {
@@ -95,16 +101,16 @@ try {
     op: 'canvasRelation', from: book.id, to: video.id, linked: true, reason: 'Both illustrate a route',
   }])
   assert.equal(moved.isError, undefined)
-  assert.equal((moved.structuredContent?.data as { revision: number }).revision, canvasPage.revision + 1)
+  assert.equal((toolData(moved) as { revision: number }).revision, canvasPage.revision + 1)
   const board = await (await fetch(endpoint + '/api/v1/canvas', { headers: headers(token) })).json()
   assert.equal(board.connections.length, 3)
   assert.equal(board.groups[0].title, 'Route sources')
   assert.ok(board.groups[0].cardIds.includes(book.id))
   assert.ok(board.groups[0].cardIds.includes(video.id))
   const grouped = await client.callTool({ name: 'ideas_canvas' })
-  assert.deepEqual((grouped.structuredContent?.data as { groups: unknown }).groups, board.groups)
+  assert.deepEqual((toolData(grouped) as { groups: unknown }).groups, board.groups)
   const paired = await client.callTool({ name: 'ideas_read', arguments: { id: book.id } })
-  assert.equal((paired.structuredContent?.data as { resourceRelations: { reason: string }[] }).resourceRelations[0].reason,
+  assert.equal((toolData(paired) as { resourceRelations: { reason: string }[] }).resourceRelations[0].reason,
     'Both illustrate a route')
   assert.deepEqual(board.items.find(({ id }: { id: string }) => id === saved.id).position, { x: 670, y: 210 })
   const stale = await client.callTool({ name: 'ideas_write', arguments: {
@@ -119,7 +125,7 @@ try {
   assert.equal((await fetch(endpoint + '/api/v1/snapshot?after=' + snapshot.revision, { headers: local })).status, 204)
 
   const backup = await client.callTool({ name: 'ideas_export' })
-  const backupText = (backup.structuredContent?.data as { text: string }).text
+  const backupText = (toolData(backup) as { text: string }).text
   const restored = openRepository(':memory:')
   try {
     assert.throws(() => restored.restore(backupText, 0, 'no-approval'))
@@ -150,9 +156,9 @@ try {
     ] },
   } })
   assert.equal(memoBatch.isError, undefined)
-  const memoRevision = (memoBatch.structuredContent?.data as { revision: number }).revision
+  const memoRevision = (toolData(memoBatch) as { revision: number }).revision
   const memoRead = await client.callTool({ name: 'ideas_read', arguments: { id: capture.id } })
-  const memoDetail = memoRead.structuredContent?.data as {
+  const memoDetail = toolData(memoRead) as {
     entry: { title: string; text: string; writtenAt: string }; reflections: { text: string }[]
   }
   assert.equal(memoDetail.entry.title, 'Sample path notes')
@@ -160,7 +166,24 @@ try {
   assert.equal(memoDetail.entry.writtenAt, capture.writtenAt)
   assert.equal(memoDetail.reflections[0].text, 'A new fictional observation')
 
-  const tool = await command(memoRevision, { op: 'capture', input: { type: 'tool', content: 'https://example.com/tool' } })
+  const fromLink = await client.callTool({ name: 'ideas_write', arguments: {
+    revision: memoRevision, command: { op: 'batch', commands: [
+      { op: 'reflection', id: video.id, text: 'A branching trail could work here.' },
+      { op: 'capture', parentId: video.id, input: { type: 'idea', content: 'Sketch the intersection' } },
+    ] },
+  } })
+  assert.equal(fromLink.isError, undefined)
+  const linked = toolData(fromLink) as { revision: number; ids: [null, string] }
+  const linkRead = await client.callTool({ name: 'ideas_read', arguments: { id: video.id } })
+  const source = toolData(linkRead) as { reflections: { text: string }[]; references: { ideaId: string }[] }
+  assert.equal(source.reflections[0].text, 'A branching trail could work here.')
+  assert.equal(source.references[0].ideaId, linked.ids[1])
+  const byReflection = await client.callTool({ name: 'ideas_list', arguments: { type: 'link', query: 'branching' } })
+  assert.equal((toolData(byReflection) as { items: { id: string }[] }).items[0].id, video.id)
+  const linkedIdea = await (await fetch(endpoint + '/api/v1/entries/' + linked.ids[1], { headers: local })).json()
+  assert.deepEqual(linkedIdea.references, source.references)
+
+  const tool = await command(linked.revision, { op: 'capture', input: { type: 'tool', content: 'https://example.com/tool' } })
   const removal = { op: 'removeResource', id: tool.id, confirm: true }
   const remove = (approval?: string) => client.callTool({ name: 'ideas_write', arguments: {
     command: removal, revision: tool.revision, ...(approval ? { approval } : {}),

@@ -1,9 +1,10 @@
 import { useId, useLayoutEffect, useRef, useState, type PointerEvent } from 'react'
 import { Link2, Maximize, Minus, Move, Plus, Search, SquareDashed, Target } from 'lucide-react'
 import { canvasCards, canvasCardHeight, canvasCardWidth, canvasConnections, canvasGroupRect, canvasLinkControl, canvasPointInView, nextCanvasPoint } from './canvas'
-import { canvasCoordinateLimit, entryTitle, recentEntries, type CanvasPoint, type Library } from './model'
+import { canvasCoordinateLimit, entryTitle, recentEntries, type CanvasPoint, type Library, type SavedLink } from './model'
 import { platformNames, typeNames } from './presentation'
-import { parseSharedLink } from './sharedLink'
+import { findDuplicateLink, parseSharedLink } from './sharedLink'
+import { DuplicateLinkDialog } from './DuplicateLinkDialog'
 import { markdownPreview } from './markdown'
 import { Feedback, useFormAction } from './forms'
 import { useCanvasViewport } from './useCanvasViewport'
@@ -43,6 +44,7 @@ export function CanvasView({ library, onOpen, mutate }: { library: Library; onOp
   const [kind, setKind] = useState<CaptureKind>('idea')
   const [draftTitle, setDraftTitle] = useState('')
   const [draftReason, setDraftReason] = useState('')
+  const [duplicate, setDuplicate] = useState<SavedLink>()
   const [searchOpen, setSearchOpen] = useState(false)
   const [focusCard, setFocusCard] = useState<{ id: string }>()
   const [move, setMove] = useState<MoveState | null>(null)
@@ -169,6 +171,20 @@ export function CanvasView({ library, onOpen, mutate }: { library: Library; onOp
   function closeDraft() {
     setDraft(null)
     window.requestAnimationFrame(() => addButton.current?.focus({ preventScroll: true }))
+  }
+
+  function saveDraft() {
+    if (!draft) return
+    const input = { type: kind, content: text,
+      ...(kind !== 'idea' && { title: draftTitle }),
+      ...(kind === 'link' && { reason: draftReason }),
+    }
+    void editor.run(async () => {
+      const { id } = await mutate({ op: 'capture', input, position: draft })
+      setDuplicate(undefined)
+      setDraft(null)
+      if (id) setFocusCard({ id })
+    }, typeNames[kind] + '已保存')
   }
 
   function changeKind(type: CaptureKind) {
@@ -414,15 +430,11 @@ export function CanvasView({ library, onOpen, mutate }: { library: Library; onOp
             onSubmit={(event) => {
               event.preventDefault()
               if (!text.trim()) return
-              void editor.run(async () => {
-                const input = { type: kind, content: text,
-                  ...(kind !== 'idea' && { title: draftTitle }),
-                  ...(kind === 'link' && { reason: draftReason }),
-                }
-                const { id } = await mutate({ op: 'capture', input, position: draft })
-                setDraft(null)
-                if (id) setFocusCard({ id })
-              }, typeNames[kind] + '已保存')
+              const existing = kind === 'link' && findDuplicateLink(library.entries, text)
+              if (existing) {
+                editor.clearFeedback()
+                setDuplicate(existing)
+              } else saveDraft()
             }}
             onKeyDown={(event) => {
               if (event.key === 'Escape' && !editor.busy) { event.stopPropagation(); closeDraft() }
@@ -460,7 +472,7 @@ export function CanvasView({ library, onOpen, mutate }: { library: Library; onOp
               <button type="button" className="button secondary" disabled={editor.busy} onClick={closeDraft}>取消</button>
               <button className="button primary" disabled={editor.busy || !text.trim()}>保存</button>
             </div>
-            {editor.feedback.error && <Feedback value={editor.feedback} />}
+            {!duplicate && editor.feedback.error && <Feedback value={editor.feedback} />}
           </form>}
         </div>
       </div>
@@ -480,6 +492,15 @@ export function CanvasView({ library, onOpen, mutate }: { library: Library; onOp
     </div>
     {searchOpen && <CanvasSearch library={library} placed={placed} busy={placement.busy} feedback={placement.feedback}
       onChoose={locateCard} onClose={() => setSearchOpen(false)} />}
+    {duplicate && <DuplicateLinkDialog entry={duplicate} reason={draftReason} action={editor}
+      onClose={() => setDuplicate(undefined)} onOpen={(id) => { setDuplicate(undefined); onOpen(id) }}
+      onCopy={saveDraft} onReflect={(text) => {
+        void editor.run(async () => {
+          await mutate({ op: 'reflection', id: duplicate.id, text })
+          setDuplicate(undefined)
+          closeDraft()
+        }, '感想已保存。')
+      }} />}
     {groups.draft && <CanvasGroupDialog group={groups.draft} mutate={mutate} onClose={() => groups.setDraft(undefined)}
       onMove={(group) => {
         groups.placeGroup(group)

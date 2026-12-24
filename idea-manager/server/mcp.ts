@@ -59,7 +59,7 @@ export async function handleMcp(
     return { ...reviewEntries(current.library.entries), revision: current.revision }
   }))
   server.registerTool('ideas_write', {
-    description: 'Write entries, layout, groups, or connections. Use editResource for memo titles and reflection to append a dated observation. Use saveCanvasGroup to create or resize a frame, moveCanvasGroup to move a frame with its cards, or canvasRelation to link two cards. Use batch for 1–50 commands and supply the observed revision. Tool or clip removal requires browser approval.',
+    description: 'Write entries, layout, groups, or connections. Use editResource for memo titles and reflection for dated observations on links, memos, notes or ideas. Capture an idea with parentId to connect it to its source in one write. Use saveCanvasGroup to create or resize a frame, moveCanvasGroup to move a frame with its cards, or canvasRelation to link two cards. Use batch for 1–50 commands and supply the observed revision. Tool or clip removal requires browser approval.',
     inputSchema: z.strictObject({ command: commandSchema, revision: revisionSchema, approval: z.string().max(100).optional() }),
     annotations: { ...write, destructiveHint: true },
   }, ({ command, revision, approval }) => toolResponse(async () => {

@@ -1,14 +1,14 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { ArrowUpRight, Check, ChevronDown, Download, Link2, Pencil, Plus, Upload, X } from 'lucide-react'
 import {
-  entryTitle, exportBackup, horizons, isArchivableResource, progressStages, supportsReflections,
+  entryTitle, exportBackup, horizons, isArchivableResource, progressStages, referencedEntries, supportsReflections,
   statuses,
-  type Entry, type Horizon, type Idea, type IdeaFields, type IdeaStatus, type Library, type ProgressStage, type SavedLink, type Note, type Memo, type ToolLink,
+  type ArchivableResource, type Entry, type Horizon, type Idea, type IdeaFields, type IdeaStatus, type Library, type ProgressStage, type ToolLink,
 } from './model'
 import { entryMeta, formatDate, horizonNames, progressNames, statusNames, typeNames } from './presentation'
 import { checkBackup, readBackup, readLegacyLibrary, type BackupCounts } from './storage'
 import { downloadBackup, Feedback, useFormAction } from './forms'
-import { ClipEditor, IdeaConnections, LinkClips } from './ExtendedDetails'
+import { ClipEditor, CreateLinkedIdea, IdeaConnections, LinkClips } from './ExtendedDetails'
 import { canvasCards, nextCanvasPoint } from './canvas'
 import { entryIcons, type Mutate } from './Workspace'
 import { RichText } from './RichText'
@@ -190,7 +190,7 @@ function ProgressEditor({ idea, mutate }: { idea: Idea; mutate: Mutate }) {
 }
 
 function ResourceEditor({ entry, mutate, onClose, onSaved, onCancel }: {
-  entry: SavedLink | Note | Memo | ToolLink; mutate: Mutate; onClose: () => void
+  entry: ArchivableResource | ToolLink; mutate: Mutate; onClose: () => void
   onSaved?: () => void; onCancel?: () => void
 }) {
   const { busy, feedback, run } = useFormAction()
@@ -220,7 +220,7 @@ function ResourceEditor({ entry, mutate, onClose, onSaved, onCancel }: {
   return (
     <form className="detail-form" onSubmit={submit}>
       {entry.type === 'link' && <>
-        <label>原始网址<input name="url" type="url" required defaultValue={entry.url} /></label>
+        <label>原始网址<input name="url" type="url" required defaultValue={entry.url} autoFocus /></label>
         <label>标题<input name="title" defaultValue={entry.title} /></label>
         <label>为什么存这条链接？<textarea name="reason" rows={3} defaultValue={entry.reason} /></label>
       </>}
@@ -249,7 +249,7 @@ function ResourceEditor({ entry, mutate, onClose, onSaved, onCancel }: {
   )
 }
 
-function ReadableResource({ entry, mutate, onClose }: { entry: Memo | Note; mutate: Mutate; onClose: () => void }) {
+function ReadableResource({ entry, mutate, onClose }: { entry: ArchivableResource; mutate: Mutate; onClose: () => void }) {
   const [editing, setEditing] = useState(false)
   const [saved, setSaved] = useState(false)
   const editButton = useRef<HTMLButtonElement>(null)
@@ -260,11 +260,16 @@ function ReadableResource({ entry, mutate, onClose }: { entry: Memo | Note; muta
   if (editing) return <ResourceEditor entry={entry} mutate={mutate} onClose={onClose}
     onSaved={() => { setSaved(true); finishEditing() }} onCancel={finishEditing} />
 
-  return <section className="reading-resource" aria-label={entry.type === 'memo' ? '随记阅读' : '书摘阅读'}>
+  const body = entry.type === 'memo' ? entry.text : entry.type === 'link' ? entry.reason : entry.excerpt
+  return <section className="reading-resource" aria-label={entry.type === 'note' ? '书摘阅读' : typeNames[entry.type] + '阅读'}>
     <div className="reading-toolbar">
-      {entry.type === 'memo' ? <p className="muted">原写作时间 · <time dateTime={entry.writtenAt}>
+      {entry.type === 'memo' && <p className="muted">原写作时间 · <time dateTime={entry.writtenAt}>
         {new Date(entry.writtenAt).toLocaleString('zh-CN')}
-      </time></p> : entry.location && <p className="muted">{entry.location}</p>}
+      </time></p>}
+      {entry.type === 'note' && entry.location && <p className="muted">{entry.location}</p>}
+      {entry.type === 'link' && <a className="source-link" href={entry.url} title={entry.url} target="_blank" rel="noreferrer">
+        <ArrowUpRight size={18} aria-hidden="true" />打开原文
+      </a>}
       {saved && <Feedback value={{ error: false, text: '资料已保存。' }} />}
       <button ref={editButton} className="button secondary" type="button" onClick={() => {
         setSaved(false)
@@ -273,7 +278,7 @@ function ReadableResource({ entry, mutate, onClose }: { entry: Memo | Note; muta
         <Pencil size={16} aria-hidden="true" />编辑
       </button>
     </div>
-    <RichText text={entry.type === 'memo' ? entry.text : entry.excerpt} />
+    {body && <RichText text={body} />}
     {entry.type === 'note' && entry.thoughts && <div className="reading-thoughts">
       <h3>自己的思考</h3>
       <RichText text={entry.thoughts} />
@@ -287,10 +292,8 @@ function References({ entry, library, mutate, onOpen }: {
   const [selected, setSelected] = useState('')
   const { busy, feedback, run } = useFormAction()
   const isIdea = entry.type === 'idea'
-  const relatedIds = new Set(library.references
-    .filter((reference) => isIdea ? reference.ideaId === entry.id : reference.resourceId === entry.id)
-    .map((reference) => isIdea ? reference.resourceId : reference.ideaId))
-  const related = library.entries.filter((candidate) => relatedIds.has(candidate.id))
+  const related = referencedEntries(library, entry)
+  const relatedIds = new Set(related.map((item) => item.id))
   const available = library.entries.filter((candidate) =>
     (isIdea ? candidate.type !== 'idea' : candidate.type === 'idea') && !candidate.archivedAt && !relatedIds.has(candidate.id),
   )
@@ -347,7 +350,7 @@ function References({ entry, library, mutate, onOpen }: {
 }
 
 function Reflections({ entry, library, mutate }: {
-  entry: Idea | Note | Memo; library: Library; mutate: Mutate
+  entry: Idea | ArchivableResource; library: Library; mutate: Mutate
 }) {
   const [text, setText] = useState('')
   const { busy, feedback, run } = useFormAction()
@@ -368,10 +371,10 @@ function Reflections({ entry, library, mutate }: {
           setText('')
         }, '感想已保存。')
       }}>
-        <label>我现在怎么看？<textarea rows={3} value={text} disabled={busy}
+        <label>我现在怎么看？<textarea rows={3} value={text} disabled={busy} maxLength={100_000}
           onChange={(event) => setText(event.target.value)} /></label>
         <div className="form-actions">
-          {entry.type !== 'memo' && <button type="button" className="button secondary" disabled={busy}
+          {(entry.type === 'idea' || entry.type === 'note') && <button type="button" className="button secondary" disabled={busy}
             onClick={() => { void run(async () => { await mutate({ op: 'review', id: entry.id }) }, '已标记回顾。') }}>
             <Check size={17} aria-hidden="true" />标记已回顾
           </button>}
@@ -399,7 +402,8 @@ export function EntryDetails({ entry, library, mutate, onOpen, onClose, reviewin
         <span>{entryMeta(entry)} · {formatDate(entry.capturedAt)}录入</span>
       </div>
       {entry.type !== 'idea' && (entry.type !== 'memo' || entry.title?.trim()) &&
-        (entry.type !== 'note' || entry.book) && <h3 className="record-title">{entryTitle(entry)}</h3>}
+        (entry.type !== 'note' || entry.book) &&
+        <h3 className={entry.type === 'link' && !entry.title ? 'record-title link-url-title' : 'record-title'}>{entryTitle(entry)}</h3>}
       {(!entry.archivedAt || archiveResource) && <div className="canvas-detail-action">
         {!entry.archivedAt && <button type="button" className="text-button" disabled={canvasAction.busy} onClick={() => {
           const position = onCanvas ? null : nextCanvasPoint(cards.map((card) => card.position))
@@ -414,27 +418,31 @@ export function EntryDetails({ entry, library, mutate, onOpen, onClose, reviewin
         </button>}
         <Feedback value={canvasAction.feedback} />
       </div>}
-      {(entry.type === 'link' || entry.type === 'tool') && <a className="source-link" href={entry.url} target="_blank" rel="noreferrer">
-        <ArrowUpRight size={18} aria-hidden="true" /><span>{entry.type === 'tool' ? '打开工具' : entry.title ? entry.url : '打开原文'}</span>
+      {entry.type === 'tool' && <a className="source-link" href={entry.url} target="_blank" rel="noreferrer">
+        <ArrowUpRight size={18} aria-hidden="true" />打开工具
       </a>}
       {entry.type === 'idea' ? <>
         <IdeaEditor entry={entry} library={library} mutate={mutate} />
         <DetailGroup title="推进记录"><ProgressEditor idea={entry} mutate={mutate} /></DetailGroup>
       </> : entry.type === 'clip' ? <ClipEditor linkId={entry.linkId} clip={entry} mutate={mutate} onRemoved={onClose} /> :
-        entry.type === 'memo' || entry.type === 'note' ? <ReadableResource entry={entry} mutate={mutate} onClose={onClose} /> :
+        archiveResource ? <ReadableResource entry={entry} mutate={mutate} onClose={onClose} /> :
         <ResourceEditor entry={entry} mutate={mutate} onClose={onClose} />}
+      {archiveResource && <CreateLinkedIdea onCreate={async (content) => {
+        const { id } = await mutate({ op: 'capture', parentId: entry.id, input: { type: 'idea', content } })
+        if (id) onOpen(id)
+      }} />}
+      {supportsReflections(entry) && <DetailGroup title={entry.type === 'memo' || entry.type === 'link' ? '后续感想' : '回顾感想'}
+        initiallyOpen={reviewing || (entry.type === 'link' && library.reflections.some((item) => item.entryId === entry.id))}>
+        <Reflections entry={entry} library={library} mutate={mutate} />
+      </DetailGroup>}
       {entry.type === 'link' && <DetailGroup title="视频片段">
         <LinkClips link={entry} library={library} mutate={mutate} onOpen={onOpen} />
       </DetailGroup>}
       {entry.type === 'clip' && <button type="button" className="text-button" onClick={() => onOpen(entry.linkId)}>打开原视频链接</button>}
       <DetailGroup title="关联">
-        {(entry.type === 'idea' || entry.type === 'memo') &&
-          <IdeaConnections entry={entry} library={library} mutate={mutate} onOpen={onOpen} />}
+        {entry.type === 'idea' && <IdeaConnections entry={entry} library={library} mutate={mutate} onOpen={onOpen} />}
         <References entry={entry} library={library} mutate={mutate} onOpen={onOpen} />
       </DetailGroup>
-      {supportsReflections(entry) && <DetailGroup title={entry.type === 'memo' ? '后续感想' : '回顾感想'} initiallyOpen={reviewing}>
-        <Reflections entry={entry} library={library} mutate={mutate} />
-      </DetailGroup>}
     </Dialog>
   )
 }

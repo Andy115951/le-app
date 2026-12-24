@@ -15,7 +15,11 @@
 | `POST /backup/check` | 写入 | 校验 `text` 中的备份并返回数量。 |
 | `POST /backup/restore` | 写入与批准 | 提供 `text`、`revision` 和对这份备份的 `approval`，恢复到空资料库。 |
 
-命令格式见 [operations.ts](../src/operations.ts)，MCP 的 `ideas_write` 工具也会公开相同参数。新建小实验或把随记转成想法时，发送带 `parentId` 的想法 `capture` 命令。HTTP 409 或 MCP 工具错误中的 409 表示修订号已过期。应先重新读取现有记录，再决定是否重新提交修改。
+命令格式见 [operations.ts](../src/operations.ts)，MCP 的 `ideas_write` 工具也会公开相同参数。`revision` 过期时会返回 HTTP 409 或 MCP 工具错误 409。应先重新读取现有记录，再决定是否重新提交修改。
+
+发送 `{ "op": "reflection", "id": "<entry-id>", "text": "画出步道" }`，可以给链接、随记、读书笔记或想法追加带日期的感想。搜索可以匹配感想内容。用 `ideas_read` 读取原记录可获得感想和关联。只有想法与读书笔记支持 `review` 命令。
+
+发送 `{ "op": "capture", "parentId": "<source-id>", "input": { "type": "idea", "content": "绘制地图" } }`，即可在一次事务中创建想法并关联来源。来源为链接、随记或读书笔记时创建资料关联，来源为想法时创建想法之间的关联。可以用 `relationReason` 说明关联理由。来源无效时整次写入失败。
 
 用 `{ "op": "batch", "commands": [...] }` 提交 1–50 条命令，整批使用同一个已读取的修订号，并按照顺序执行。全部成功后，修订号只增加一次。有一项失败即整批回滚。批次拒绝嵌套批次和 `removeResource`。返回的 `ids` 与命令顺序一一对应，没有返回记录 ID 的项为 `null`。
 
@@ -37,6 +41,7 @@
 
 部署后的 PWA 使用同一套资料 API 和 `/mcp` 工具契约。浏览器通过签名的 `HttpOnly`、`Secure`、`SameSite=Strict` 会话 Cookie 和 `X-Idea-Local: 1` 请求头识别所有者。单独发送请求头不授予权限。AI 使用独立的 Bearer 令牌。审批码五分钟后过期，在提交已批准命令的同一数据库事务内消耗。
 
-- `POST /api/v1/mobile` 使用所有者会话提交一条[移动端操作](../src/operations.ts)。新建记录发送 `op: "capture"`、固定 UUID `id`、ISO UTC `createdAt` 和 `input`，其中 `input` 包含 `type`（`memo`、`idea`、`link` 或 `note`）、`content` 及可选字段。追加感想发送 `op: "reflection"`、感想自身的 UUID `id`、`createdAt`、目标 `entryId` 和 `text`。
+- `POST /api/v1/mobile` 使用所有者会话提交一条[移动端操作](../src/operations.ts)。新建记录发送 `op: "capture"`、固定 UUID `id`、ISO UTC `createdAt` 和 `input`，其中 `input` 包含 `type`（`memo`、`idea`、`link` 或 `note`）、`content` 及可选字段。新建想法可在顶层指定 `parentId`。追加感想发送 `op: "reflection"`、感想自身的 UUID `id`、`createdAt`、目标 `entryId` 和 `text`。离线创建关联记录时，先上传来源。
 - `POST /api/v1/shortcut` 使用快捷指令令牌和 JSON。发送 `url` 或 `text`，可选 `title` 和 UUID `id`。重发同一次分享时使用相同的 `id` 和内容。省略 `id` 时，服务端每次分配新 ID。该令牌只能通过这个入口创建记录，无权读取资料或调用 MCP。
 - 这两个入口在重试同一记录时返回原来的 `{id, revision}` 回执。相同 UUID 配不同内容会返回 409。追加操作基于最新版本合并，编辑旧记录或排布仍需要传入读取到的版本。云端写入和恢复会拒绝内嵌截图。
+- 手机随手记和画布在保存时提示重复链接。API、MCP 和快捷指令录入会保留原网址，允许存在多条相同网址的记录。

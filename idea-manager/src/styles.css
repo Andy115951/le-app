@@ -260,6 +260,7 @@ body:has(.dialog[open]) { overflow: hidden; }
 .dialog-content { padding: 20px 23px 30px; }
 .record-intro { display: flex; align-items: center; gap: 9px; color: var(--muted); font-size: .81rem; }
 .record-title { margin: 10px 0 15px; font-size: 1.36rem; line-height: 1.4; white-space: pre-wrap; }
+.link-url-title { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 .reading-resource { display: grid; min-width: 0; gap: 12px; padding-bottom: 7px; }
 .reading-toolbar { display: flex; gap: 12px; align-items: center; justify-content: space-between; }
 .reading-toolbar .button { flex: none; margin-inline-start: auto; }
@@ -298,7 +299,9 @@ body:has(.dialog[open]) { overflow: hidden; }
   color: var(--green-dark);
   border-radius: 8px;
 }
-.source-link span { overflow-wrap: anywhere; }
+.reading-toolbar .source-link { margin-bottom: 0; }
+.detail-sheet .linked-idea-toggle { margin-block: 8px 4px; }
+.duplicate-reflection { margin-top: 12px; }
 blockquote { margin: 0 0 17px; padding: 9px 12px; border-left: 3px solid #c2b07d; background: #f7f2e3; white-space: pre-wrap; }
 .detail-form, .idea-fields { display: grid; gap: 12px; }
 .progress-section {
@@ -688,7 +691,7 @@ blockquote { margin: 0 0 17px; padding: 9px 12px; border-left: 3px solid #c2b07d
 .mobile-panel { padding: clamp(16px, 4vw, 26px); }
 .mobile-panel textarea { min-height: 0; }
 .mobile-workspace textarea, .mobile-workspace input, .mobile-workspace select, .cloud-login input { font-size: 1rem; }
-.mobile-library, .mobile-reading, .mobile-reflections { display: grid; gap: 16px; min-width: 0; }
+.mobile-library, .mobile-reading, .mobile-reflections { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; min-width: 0; }
 .mobile-reading > .button { justify-self: start; }
 .mobile-reflections { border-top: 1px solid var(--line); padding-top: 14px; }
 .mobile-reflection time { color: var(--muted); font-size: .85rem; }

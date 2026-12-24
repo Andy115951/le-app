@@ -31,7 +31,8 @@ const capture = z.strictObject({
 })
 export const mobileWriteSchema = z.discriminatedUnion('op', [
   z.strictObject({ op: z.literal('capture'), id: z.uuid(), createdAt: stamp,
-    input: capture.extend({ type: z.enum(['idea', 'memo', 'link', 'note']) }) }),
+    input: capture.extend({ type: z.enum(['idea', 'memo', 'link', 'note']) }), parentId: recordId.optional() })
+    .refine(({ input, parentId }) => !parentId || input.type === 'idea', { path: ['parentId'] }),
   z.strictObject({ op: z.literal('reflection'), id: z.uuid(), createdAt: stamp, entryId: recordId, text: nonEmpty }),
 ])
 export type MobileWrite = z.infer<typeof mobileWriteSchema>
@@ -43,7 +44,7 @@ export function applyMobileWrite(library: Library, command: MobileWrite): Librar
   }
   if (library.entries.some(({ id }) => id === command.id)) return library
   const entry = { ...createEntry(command.input, command.id, command.createdAt), canvas: null }
-  return { ...library, entries: [entry, ...library.entries] }
+  return addCapture(library, entry, command.parentId)
 }
 
 const ideaFields = z.strictObject({
@@ -157,6 +158,16 @@ function getIdea(library: Library, id: string): Idea {
   return entry
 }
 
+function addCapture(library: Library, entry: Entry, parentId?: string, reason?: string): Library {
+  const next = { ...library, entries: [entry, ...library.entries] }
+  if (!parentId) return next
+  const parent = getEntry(library, parentId)
+  if (entry.type !== 'idea') throw new Error('只有新想法可以指定来源。')
+  if (parent.type === 'idea') return relateIdeas(next, entry.id, parent.id, true, reason)
+  if (!isArchivableResource(parent)) throw new Error('请选择想法、链接、随记或书摘作为来源。')
+  return setReference(next, entry.id, parent.id, true, reason)
+}
+
 function relateIdeas(library: Library, ideaId: string, otherId: string, linked: boolean, reason?: string) {
   if (ideaId === otherId) throw new Error('请选择另一条想法。')
   getIdea(library, ideaId)
@@ -233,13 +244,7 @@ export function applyCommand(library: Library, command: Exclude<Command, { op: '
     case 'capture': {
       const entry = createEntry(command.input, undefined, now)
       if (command.position) entry.canvas = command.position
-      let next = { ...library, entries: [entry, ...library.entries] }
-      if (command.parentId) {
-        const parent = getEntry(library, command.parentId)
-        if (entry.type !== 'idea' || (parent.type !== 'idea' && parent.type !== 'memo')) throw new Error('请选择想法或随记作为来源。')
-        next = parent.type === 'idea' ? relateIdeas(next, entry.id, parent.id, true, command.relationReason) :
-          setReference(next, entry.id, parent.id, true)
-      }
+      const next = addCapture(library, entry, command.parentId, command.relationReason)
       return { next, id: entry.id }
     }
     case 'setCanvas': {

@@ -2,7 +2,7 @@
 
 English | [简体中文](./IDEA-MANAGER.zh-CN.md)
 
-Status · Local SQLite desktop release with AI access and optional mobile capture
+Status · Local SQLite workspace and private cloud PWA with offline mobile capture and MCP access
 
 [Run and connect clients](../idea-manager/README.md)
 
@@ -16,11 +16,14 @@ Give one person a place to capture recent ideas, decide what to pursue, keep lin
 | --- | --- |
 | **Canvas** | Double-click an empty spot to capture an idea, memo, link, or reading excerpt. Pasting a URL or a short shared title with one URL fills the link fields. Tables, lists, and long notes containing a URL keep their original text. You can drag, find, or zoom cards and jump straight to the weekly focus. Associated cards are connected by lines. |
 | **Library** | Find ideas, memos, links, and reading notes. Open details to edit, link, or archive a record. Use the archive view to restore records. Tool links and video clips are available through the type filter. |
+| **Mobile PWA** | Capture a link, memo, idea or reading excerpt. View saved records, search by source or reflection, and create linked ideas offline. New mobile entries appear in **Recent captures** until placed on the desktop canvas. |
 | **Review from Canvas** | See up to two older ideas and two reading notes. Place a candidate on the canvas, or open it to add a reflection or mark it reviewed. |
 
 ### Capture and review rules
 
-- Pasting a link must save it immediately without fetching the page. The app recognizes WeChat and X by hostname, including `twitter.com` links, and groups other HTTP(S) links as general web. Preserve the submitted URL. Title and reason for saving are optional and editable.
+- The app saves the submitted URL without fetching the page. It recognizes WeChat and X by hostname, including `twitter.com` links, and groups other HTTP(S) links as general web. The title and reason for saving are optional and editable.
+- On save, mobile capture and the canvas offer the newest active matching link. Compare query parameters by name, ignoring `utm_*`, WeChat share parameters such as `scene` and `chksm`, and X share parameters `s`, `t` and `si`. Keep article IDs and other sites’ search parameters. Users can open the original, add a reflection or explicitly save a copy.
+- **Create idea from this** adds an idea and a reference to the link, memo or reading note in one write. The source retains its text and dated reflections. Both records link back to each other. Reflections on saved links and memos are searchable and stay outside the review queue.
 - A reading note can record a book title and the date the note was originally written. Capture time is separate, so adding old notes today does not change their original dates. A note with no known date is still eligible for review.
 - Idea review sorts by the sum of implementation stage and days without progress. Stages score 0 (not started), 1 (started), 2 (usable result), or 3 (nearly finished). Time without progress scores 0 before 7 elapsed days, 1 at 7–13 days, 2 at 14–29 days, and 3 from day 30. Ideas without recorded progress count from capture. Review rows show the total and both reasons.
 - Use **Made progress** in idea details to log a stage and an optional note. The app saves the time and note for the latest advancement. Opening or editing an idea, linking resources, and marking a review leave its progress time intact.
@@ -30,18 +33,19 @@ Give one person a place to capture recent ideas, decide what to pursue, keep lin
 
 | Record | Fields and invariants |
 | --- | --- |
-| Entry | Stable ID, type, capture time, updated time, and optional last-reviewed time. The type selects one of the three payloads below. |
+| Entry | Stable ID, type, capture time, updated time, and optional last-reviewed time. |
 | Idea | Original text, status (defaults to **To clarify**), and optional reason to pursue it, open question, next step, and parking reason. Optional progress records the stage, time of the latest advance, and note. Only one idea may have **Try this week** status at a time. |
 | Link | HTTP(S) URL, platform derived from its hostname, optional title, and optional reason for saving. |
+| Memo | Text, optional title, and original writing time. |
 | Reading note | Excerpt, optional book title, and optional original note date. |
-| Reference | Idea ID and linked resource ID. Each pair is unique. A link or reading note may reference multiple ideas. |
-| Reflection | Stable ID, entry ID, text, and timestamp. Review adds a separate reflection entry for an idea or reading note. |
+| Reference | Idea ID and linked resource ID. Each pair is unique. A resource may be linked to multiple ideas. |
+| Reflection | Stable ID, entry ID, text, and timestamp. Each reflection belongs to one idea, saved link, memo or reading note. |
 
 Store associations by ID. Keep references, review dates, and reflections in backups so they survive a restore. Use synthetic data for examples and verification.
 
 ## Current implementation
 
-- The browser release uses React, TypeScript, and IndexedDB. Records belong to the current browser profile and origin. The next release uses SQLite on the computer as the primary library.
+- React and TypeScript clients share the same record and command models. Local mode uses SQLite. In cloud mode, the Vercel API saves records in Supabase. The mobile PWA stores the latest snapshot and pending writes in IndexedDB.
 - Export a versioned JSON backup and restore it into an empty instance. Validate the full backup before writing, including record types, references, and the single-focus rule. A failed restore leaves the database unchanged. Backup files are user data and stay outside the repository.
 - Save content first and display validation and storage errors in the current form so the submitted text can be corrected or retried. Accept only HTTP(S) URLs and render user-provided text as text.
 
@@ -91,7 +95,15 @@ Keep the service on the local computer. Enable AI access in settings, grant read
 
 Build and verify the migration and shared operations first, then expose them through MCP. The initial acceptance flow is to search for a long-term idea, read related notes and a timestamped video excerpt, and use the AI client to create and link a small follow-up. Verify that the browser shows the new records, a stale edit preserves newer work, revoking access blocks requests, and a full backup restores the relationships.
 
-## Mobile quick-note sync
+## Private PWA sync and acceptance
+
+Queue each mobile write with its own UUID and timestamp. Upload sources before their reflections and linked ideas. Keep each write pending until the phone receives its matching receipt and sees the entry or reflection in a snapshot at or above the receipt revision. New writes during upload follow in order. Retries reuse the UUID and payload. Desktop and MCP edits use the observed revision.
+
+1. After the first sync, go offline and save a link with a title. Save a second URL for the same article with different share parameters. Append a reflection to the original and create an idea from it. Reload and verify both directions of the reference.
+2. Write a separate record on desktop. Reconnect the phone and simulate a lost receipt. Verify that the desktop record survives and there is one source, one reflection and one linked idea. Search by reflection and place both cards to see the connection.
+3. Choose **Save another copy** and verify the second URL is preserved. Export and restore into an empty library. Confirm the references, timestamps and reflections survive.
+
+## Local SQLite mobile quick-note sync
 
 SQLite on the computer is the primary library. An authorized phone opens the separately configured HTTPS capture endpoint and **appends new quick notes one at a time**. Users edit synced notes on the computer.
 
